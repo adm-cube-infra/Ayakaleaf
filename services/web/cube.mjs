@@ -1,24 +1,37 @@
 // OIDC still owns login and linking. Only the existing binding is authoritative.
 import http from 'node:http'
+import https from 'node:https'
 import fs from 'node:fs'
 import mongodb from 'mongodb-legacy'
 
 const env = process.env
-if (!['true', 'false'].includes(env.OVERLEAF_CUBE_ENABLED ?? 'false')) {
-  throw Error('Invalid OVERLEAF_CUBE_ENABLED')
+if (!['true', 'false'].includes(env.CUBE_ENABLED ?? 'false')) {
+  throw Error('Invalid CUBE_ENABLED')
 }
-export const enabled = env.OVERLEAF_CUBE_ENABLED === 'true'
-export const provider = env.OVERLEAF_CUBE_PROVIDER_ID || 'oidc'
-const socketPath = env.OVERLEAF_CUBE_SOCKET || '/cube/status.sock'
-const signalDir = env.OVERLEAF_CUBE_SIGNAL_DIR || '/cube-events'
+export const enabled = env.CUBE_ENABLED === 'true'
+export const provider = env.CUBE_PROVIDER_ID || 'oidc'
+const socketPath = env.CUBE_SOCKET || '/cube/status.sock'
+const remote = enabled && env.CUBE_STATUS_URL
+const token = env.CUBE_STATUS_TOKEN
+if (remote || (enabled && token)) {
+  if (!remote || !/^[A-Za-z0-9_-]{32,}$/.test(token || '')) {
+    throw Error('Configure both CUBE_STATUS_URL and CUBE_STATUS_TOKEN')
+  }
+  const url = new URL(remote)
+  if (url.protocol !== 'https:' || url.username || url.password ||
+      url.search || url.hash || url.pathname !== '/') {
+    throw Error('CUBE_STATUS_URL must be an HTTPS origin')
+  }
+}
+const signalDir = env.CUBE_SIGNAL_DIR || '/cube-events'
 function duration(key, fallback) {
   const n = Number(env[key] || fallback)
   if (!Number.isInteger(n) || n < 250 || n > 300000) throw Error('Invalid ' + key)
   return n
 }
-const timeout = duration('OVERLEAF_CUBE_TIMEOUT_MS', 5000)
-export const syncInterval = duration('OVERLEAF_CUBE_SYNC_MS', 30000)
-export const sessionInterval = duration('OVERLEAF_CUBE_RECHECK_MS', 10000)
+const timeout = duration('CUBE_TIMEOUT_MS', 5000)
+export const syncInterval = duration('CUBE_SYNC_MS', 30000)
+export const sessionInterval = duration('CUBE_RECHECK_MS', 10000)
 const client = enabled && new mongodb.MongoClient(env.OVERLEAF_MONGO_URL, {
   maxPoolSize: 6, serverSelectionTimeoutMS: timeout,
 })
@@ -31,17 +44,28 @@ export function subject(user) {
 export function status(sub) {
   if (!sub) return Promise.resolve(403)
   return new Promise(resolve => {
-    const req = http.get({ socketPath, path: '/overleaf/' + sub }, res => {
+    const path = '/overleaf/' + sub
+    function receive(res) {
       res.resume()
+      // A gateway error (including its own 403) is never a policy decision.
+      if (remote && res.headers['x-cube-policy'] !== String(res.statusCode)) {
+        return resolve(503)
+      }
       resolve(res.statusCode)
-    })
+    }
+    const req = remote
+      ? https.get(new URL(path, remote), {
+          headers: { Authorization: 'Bearer ' + token },
+          rejectUnauthorized: true,
+        }, receive)
+      : http.get({ socketPath, path }, receive)
     req.on('error', () => resolve(503))
     const limit = setTimeout(() => req.destroy(), timeout)
     req.once('close', () => clearTimeout(limit))
   })
 }
 export function onSignal(callback) {
-  if (!enabled) return
+  if (!enabled || remote) return
   // This read-only mount contains a wake-up marker, never authority or credentials.
   try {
     const watcher = fs.watch(signalDir, {persistent: false}, (_, name) => {
