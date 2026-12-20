@@ -9,6 +9,8 @@ export type AdminUser = {
   lastName?: string
   isAdmin: boolean
   suspended: boolean
+  cubeSuspended: boolean
+  localSuspended: boolean
   loginCount: number
   signUpDate?: string
   lastLoggedIn?: string
