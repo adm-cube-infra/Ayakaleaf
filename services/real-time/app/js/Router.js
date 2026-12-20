@@ -1,3 +1,6 @@
+import {cubeAllowed, enabled, onSignal, sessionInterval} from '../../../web/cube.mjs'
+const checks = new Set()
+onSignal(() => { for (const check of checks) check() })
 import metrics from '@overleaf/metrics'
 import logger from '@overleaf/logger'
 import settings from '@overleaf/settings'
@@ -212,7 +215,7 @@ export default Router = {
       HttpApiController.disconnectClient
     )
 
-    session.on('connection', function (error, client, session) {
+    session.on('connection', async function (error, client, session) {
       // init client context, we may access it in Router._handleError before
       //  setting any values
       client.ol_context = {}
@@ -330,6 +333,20 @@ export default Router = {
         logger.debug(info, 'client connected')
       }
 
+      const guarded = enabled && user._id !== 'anonymous-user'
+      if (guarded) {
+        if (!await cubeAllowed(user._id)) return client.disconnect()
+        if (client.disconnected) return
+        const check = async () => {
+          if (!await cubeAllowed(user._id) && !client.disconnected) client.disconnect()
+        }
+        const timer = setInterval(check, sessionInterval)
+        checks.add(check)
+        client.once('disconnect', () => {
+          checks.delete(check)
+          clearInterval(timer)
+        })
+      }
       const connectionDetails = {
         userId: user._id,
         projectId,
@@ -668,7 +685,17 @@ export default Router = {
         }
       )
 
+      // Serialize the authorization step so concurrent checks cannot reorder edits.
+      let updates = Promise.resolve()
       client.on('applyOtUpdate', function (docId, update, callback) {
+        if (!guarded) return applyEdit(docId, update, callback)
+        updates = updates.then(async () => {
+          if (client.disconnected) return
+          if (!await cubeAllowed(user._id)) return client.disconnect()
+          if (!client.disconnected) applyEdit(docId, update, callback)
+        }).catch(() => client.disconnect())
+      })
+      function applyEdit(docId, update, callback) {
         if (typeof callback !== 'function') {
           return Router._handleInvalidArguments(
             client,
@@ -698,7 +725,7 @@ export default Router = {
             }
           }
         )
-      })
+      }
 
       if (!isDebugging) {
         joinProject((err, project, permissionsLevel, protocolVersion) => {

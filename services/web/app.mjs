@@ -1,6 +1,7 @@
 // Metrics must be initialized before importing anything else
 import { metricsModuleImportStartTime } from '@overleaf/metrics/initialize.js'
 
+import { startSync } from './cube-sync.mjs'
 import Modules from './app/src/infrastructure/Modules.mjs'
 import metrics from '@overleaf/metrics'
 import Settings from '@overleaf/settings'
@@ -124,6 +125,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   try {
     await Modules.start()
+    startSync()
   } catch (err) {
     logger.fatal({ err }, 'failed to start web module background jobs')
   }
