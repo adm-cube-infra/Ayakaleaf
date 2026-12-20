@@ -1,6 +1,8 @@
 // OIDC still owns login and linking. Only the existing binding is authoritative.
 import http from 'node:http'
 import https from 'node:https'
+import { createHash, X509Certificate } from 'node:crypto'
+import { checkServerIdentity } from 'node:tls'
 import fs from 'node:fs'
 import mongodb from 'mongodb-legacy'
 
@@ -22,6 +24,27 @@ if (remote || (enabled && token)) {
       url.search || url.hash || url.pathname !== '/') {
     throw Error('CUBE_STATUS_URL must be an HTTPS origin')
   }
+}
+const pin = env.CUBE_TLS_SPKI_SHA256
+let agent
+if (enabled && pin) {
+  if (!remote || !/^[A-Za-z0-9+/]{43}=$/.test(pin) ||
+      Buffer.from(pin, 'base64').toString('base64') !== pin) {
+    throw Error('CUBE_TLS_SPKI_SHA256 requires HTTPS and a base64 SHA-256 digest')
+  }
+  // Keep pinned connections separate from the shared HTTPS pool.
+  agent = new https.Agent({
+    keepAlive: true,
+    checkServerIdentity(host, cert) {
+      const error = checkServerIdentity(host, cert)
+      if (error) return error
+      const key = new X509Certificate(cert.raw).publicKey
+      const spki = key.export({ type: 'spki', format: 'der' })
+      if (createHash('sha256').update(spki).digest('base64') !== pin) {
+        return Error('Cube ID public key mismatch')
+      }
+    },
+  })
 }
 const signalDir = env.CUBE_SIGNAL_DIR || '/cube-events'
 function duration(key, fallback) {
@@ -56,6 +79,7 @@ export function status(sub) {
     const req = remote
       ? https.get(new URL(path, remote), {
           headers: { Authorization: 'Bearer ' + token },
+          agent,
           rejectUnauthorized: true,
         }, receive)
       : http.get({ socketPath, path }, receive)
