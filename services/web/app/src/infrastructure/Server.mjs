@@ -1,3 +1,5 @@
+import { handleCallback } from '../../../cube-sync.mjs'
+import {enabled, cubeAllowed, denyCube} from '../../../cube.mjs'
 import express from 'express'
 import Settings from '@overleaf/settings'
 import logger from '@overleaf/logger'
@@ -146,6 +148,9 @@ if (Settings.enabledServices.includes('web')) {
 }
 
 app.use(metrics.http.monitor(logger))
+if (enabled && Settings.enabledServices.includes('web')) {
+  app.post('/cube/refresh', handleCallback)
+}
 
 await Modules.applyMiddleware(app, 'appMiddleware')
 app.use(bodyParser.urlencoded({ extended: true, limit: '2mb' }))
@@ -208,6 +213,22 @@ if (Features.hasFeature('saas')) {
 // passport
 webRouter.use(passport.initialize())
 webRouter.use(passport.session())
+if (enabled) {
+  webRouter.use(async (req, res, next) => {
+    const user = SessionManager.getSessionUser(req.session)
+    if (!user) return next()
+    const binding = req.path.toLowerCase().replace(/\/+$/, '') === '/user/oauth-unlink' ||
+       req.query.intent === 'link' || req.session.intent === 'link'
+    if (!await cubeAllowed(user._id, user, false, binding)) return denyCube(req, res)
+    next()
+  })
+}
+webRouter.get('/cube/admin-status', (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  if (!enabled) return res.sendStatus(204)
+  const user = SessionManager.getSessionUser(req.session)
+  res.sendStatus(!user ? 401 : user.isAdmin ? 204 : 403)
+})
 
 passport.use(
   new LocalStrategy(

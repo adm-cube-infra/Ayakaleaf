@@ -1,3 +1,4 @@
+import {enabled, cubeAllowed} from '../../../../cube.mjs'
 import { OauthApplication } from '../../../../app/src/models/OauthApplication.mjs'
 import { OauthAccessToken } from '../../../../app/src/models/OauthAccessToken.mjs'
 import { OauthAuthorizationCode } from '../../../../app/src/models/OauthAuthorizationCode.mjs'
@@ -49,7 +50,7 @@ class OAuth2Model {
     }
 
     // Reject tokens of suspended or deleted users
-    if (!token.user_id || token.user_id.suspended) {
+    if (!token.user_id || token.user_id.suspended || (enabled && !await cubeAllowed(token.user_id._id))) {
       return null
     }
 

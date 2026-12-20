@@ -1,3 +1,4 @@
+import { enabled as cubeEnabled } from '../../../../cube.mjs'
 import _ from 'lodash'
 import Settings from '@overleaf/settings'
 import { User } from '../../../../app/src/models/User.mjs'
@@ -51,6 +52,7 @@ const LIST_FIELDS = [
   'emails.confirmedAt',
   'isAdmin',
   'suspended',
+  'CUBE_SUSPENDED',
   'signUpDate',
   'lastLoggedIn',
   'lastActive',
@@ -119,6 +121,7 @@ function filters(prefix) {
   const hasThirdParty = { [f('thirdPartyIdentifiers.0')]: { $exists: true } }
   const loggedIn = { [f('loginCount')]: { $gt: 0 } }
   const notSuspended = { [f('suspended')]: { $ne: true } }
+  if (cubeEnabled) notSuspended[f('CUBE_SUSPENDED')] = { $ne: true }
   const since = yearAgo()
   // lastActive is only written on opening the editor, so a login counts too
   const usedThisYear = [
@@ -139,7 +142,9 @@ function filters(prefix) {
     // the row's StatusBadge
     status: {
       active: { ...notSuspended, ...loggedIn, $or: usedThisYear },
-      suspended: { [f('suspended')]: true },
+      suspended: cubeEnabled
+        ? { $or: [{[f('suspended')]: true}, {[f('CUBE_SUSPENDED')]: true}] }
+        : { [f('suspended')]: true },
       never_logged_in: { ...notSuspended, $nor: [loggedIn] },
       inactive: { ...notSuspended, ...loggedIn, $nor: usedThisYear },
     },
@@ -252,7 +257,9 @@ function formatUser(user, providerNames, deletedAt) {
     firstName: user.first_name,
     lastName: user.last_name,
     isAdmin: Boolean(user.isAdmin),
-    suspended: Boolean(user.suspended),
+    suspended: Boolean(user.suspended || (cubeEnabled && user.CUBE_SUSPENDED)),
+    localSuspended: Boolean(user.suspended),
+    cubeSuspended: Boolean(cubeEnabled && user.CUBE_SUSPENDED),
     loginCount: user.loginCount ?? 0,
     signUpDate: user.signUpDate,
     lastLoggedIn: user.lastLoggedIn,

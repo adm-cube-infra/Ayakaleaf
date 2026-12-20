@@ -1,3 +1,4 @@
+import '../shared/cube-admin'
 import { renderInReactLayout } from '@/react'
 import '@/utils/meta'
 import '@/utils/webpack-public-path'

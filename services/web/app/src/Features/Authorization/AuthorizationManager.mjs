@@ -1,3 +1,4 @@
+import {enabled, cubeAllowed} from '../../../../cube.mjs'
 import { callbackify } from 'node:util'
 import mongodb from 'mongodb-legacy'
 import Features from '../../infrastructure/Features.mjs'
@@ -363,6 +364,7 @@ async function isUserSiteAdmin(userId) {
     return false
   }
   if (!Settings.adminPrivilegeAvailable) return false
+  if (enabled) return cubeAllowed(userId, null, true)
   const user = await User.findOne({ _id: userId }, { isAdmin: 1 }).exec()
   return hasAdminAccess(user)
 }
