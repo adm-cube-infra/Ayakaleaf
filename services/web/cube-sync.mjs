@@ -1,7 +1,9 @@
+import redis from '@overleaf/redis-wrapper'
+import Settings from '@overleaf/settings'
 import { User } from './app/src/models/User.mjs'
 import Sessions from './app/src/Features/User/UserSessionsManager.mjs'
 import Audit from './app/src/Features/User/UserAuditLogHandler.mjs'
-import { enabled, provider, subject, status, syncInterval, onSignal } from './cube.mjs'
+import { enabled, provider, subject, status, syncInterval, validCallback, refreshChannel } from './cube.mjs'
 
 async function syncUser(user) {
   const sub = subject(user)
@@ -28,6 +30,23 @@ async function syncUser(user) {
   }
 }
 
+let refresh
+let publisher
+
+export async function handleCallback(req, res) {
+  if (!validCallback(req.get('authorization'))) return res.sendStatus(401)
+  if (!refresh) return res.sendStatus(503)
+  // Ignore the request body. Only IAM's authenticated status response is authoritative.
+  refresh()
+  try {
+    publisher ??= redis.createClient(Settings.redis.pubsub || Settings.redis.web)
+    await publisher.publish(refreshChannel, 'refresh')
+    return res.sendStatus(202)
+  } catch {
+    return res.sendStatus(503)
+  }
+}
+
 export function startSync() {
   if (!enabled || process.env.ENABLED_SERVICES !== 'web') return
   let running = false
@@ -49,7 +68,7 @@ export function startSync() {
       running = false
     }
   }
-  onSignal(reconcile)
+  refresh = reconcile
   setInterval(reconcile, syncInterval).unref()
   reconcile()
 }

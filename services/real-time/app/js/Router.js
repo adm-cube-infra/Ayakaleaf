@@ -1,6 +1,5 @@
-import {cubeAllowed, enabled, onSignal, sessionInterval} from '../../../web/cube.mjs'
-const checks = new Set()
-onSignal(() => { for (const check of checks) check() })
+import {cubeAllowed, enabled, refreshChannel, sessionInterval} from '../../../web/cube.mjs'
+import redis from '@overleaf/redis-wrapper'
 import metrics from '@overleaf/metrics'
 import logger from '@overleaf/logger'
 import settings from '@overleaf/settings'
@@ -15,6 +14,19 @@ import { z, zz } from '@overleaf/validation-tools'
 import { isZodErrorLike } from 'zod-validation-error'
 import os from 'node:os'
 import schemas from 'overleaf-editor-core/lib/schemas.js'
+
+const checks = new Set()
+if (enabled) {
+  const subscriber = redis.createClient(settings.redis.pubsub)
+  subscriber.on('message', channel => {
+    if (channel === refreshChannel) {
+      for (const check of checks) check()
+    }
+  })
+  subscriber.subscribe(refreshChannel).catch(() => {
+    console.warn('Cube ID notifications unavailable, using periodic checks')
+  })
+}
 
 const { UnexpectedArgumentsError } = Errors
 

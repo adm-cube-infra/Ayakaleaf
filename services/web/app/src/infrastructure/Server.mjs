@@ -1,3 +1,4 @@
+import { handleCallback } from '../../../cube-sync.mjs'
 import {enabled, cubeAllowed, denyCube} from '../../../cube.mjs'
 import express from 'express'
 import Settings from '@overleaf/settings'
@@ -147,6 +148,9 @@ if (Settings.enabledServices.includes('web')) {
 }
 
 app.use(metrics.http.monitor(logger))
+if (enabled && Settings.enabledServices.includes('web')) {
+  app.post('/cube/refresh', handleCallback)
+}
 
 await Modules.applyMiddleware(app, 'appMiddleware')
 app.use(bodyParser.urlencoded({ extended: true, limit: '2mb' }))

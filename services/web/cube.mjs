@@ -1,9 +1,7 @@
 // OIDC still owns login and linking. Only the existing binding is authoritative.
-import http from 'node:http'
 import https from 'node:https'
-import { createHash, X509Certificate } from 'node:crypto'
+import { createHash, timingSafeEqual, X509Certificate } from 'node:crypto'
 import { checkServerIdentity } from 'node:tls'
-import fs from 'node:fs'
 import mongodb from 'mongodb-legacy'
 
 const env = process.env
@@ -12,12 +10,20 @@ if (!['true', 'false'].includes(env.CUBE_ENABLED ?? 'false')) {
 }
 export const enabled = env.CUBE_ENABLED === 'true'
 export const provider = env.CUBE_PROVIDER_ID || 'oidc'
-const socketPath = env.CUBE_SOCKET || '/cube/status.sock'
-const remote = enabled && env.CUBE_STATUS_URL
-const token = env.CUBE_STATUS_TOKEN
-if (remote || (enabled && token)) {
+const remote = env.CUBE_STATUS_URL
+const token = env.CUBE_TOKEN
+export const refreshChannel = 'CUBE_OVERLEAF_REFRESH'
+
+export function validCallback(authorization) {
+  if (!enabled) return false
+  const supplied = Buffer.from(authorization || '')
+  const expected = Buffer.from('Bearer ' + token)
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected)
+}
+
+if (enabled) {
   if (!remote || !/^[A-Za-z0-9_-]{32,}$/.test(token || '')) {
-    throw Error('Configure both CUBE_STATUS_URL and CUBE_STATUS_TOKEN')
+    throw Error('Configure both CUBE_STATUS_URL and CUBE_TOKEN')
   }
   const url = new URL(remote)
   if (url.protocol !== 'https:' || url.username || url.password ||
@@ -28,7 +34,7 @@ if (remote || (enabled && token)) {
 const pin = env.CUBE_TLS_SPKI_SHA256
 let agent
 if (enabled && pin) {
-  if (!remote || !/^[A-Za-z0-9+/]{43}=$/.test(pin) ||
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(pin) ||
       Buffer.from(pin, 'base64').toString('base64') !== pin) {
     throw Error('CUBE_TLS_SPKI_SHA256 requires HTTPS and a base64 SHA-256 digest')
   }
@@ -46,7 +52,6 @@ if (enabled && pin) {
     },
   })
 }
-const signalDir = env.CUBE_SIGNAL_DIR || '/cube-events'
 function duration(key, fallback) {
   const n = Number(env[key] || fallback)
   if (!Number.isInteger(n) || n < 250 || n > 300000) throw Error('Invalid ' + key)
@@ -64,42 +69,34 @@ export function subject(user) {
   const id = links[0].externalUserId
   return links.length === 1 && typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id) ? id : false
 }
-export function status(sub) {
-  if (!sub) return Promise.resolve(403)
-  return new Promise(resolve => {
-    const path = '/overleaf/' + sub
-    function receive(res) {
+function request(path, deadline) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(new URL(path, remote), {
+      headers: { Authorization: 'Bearer ' + token },
+      agent,
+      rejectUnauthorized: true,
+    }, res => {
       res.resume()
-      // A gateway error (including its own 403) is never a policy decision.
-      if (remote && res.headers['x-cube-policy'] !== String(res.statusCode)) {
-        return resolve(503)
-      }
-      resolve(res.statusCode)
-    }
-    const req = remote
-      ? https.get(new URL(path, remote), {
-          headers: { Authorization: 'Bearer ' + token },
-          agent,
-          rejectUnauthorized: true,
-        }, receive)
-      : http.get({ socketPath, path }, receive)
-    req.on('error', () => resolve(503))
-    const limit = setTimeout(() => req.destroy(), timeout)
+      resolve(res)
+    })
+    req.on('error', reject)
+    const limit = setTimeout(() => req.destroy(Error('Cube ID timeout')), deadline)
     req.once('close', () => clearTimeout(limit))
   })
 }
-export function onSignal(callback) {
-  if (!enabled || remote) return
-  // This read-only mount contains a wake-up marker, never authority or credentials.
+
+export async function status(sub) {
+  if (!sub) return 403
   try {
-    const watcher = fs.watch(signalDir, {persistent: false}, (_, name) => {
-      if (name === 'refresh') callback()
-    })
-    watcher.on('error', () => console.warn('Cube ID signal unavailable, polling'))
+    const res = await request('/overleaf/' + sub, timeout)
+    // A gateway error (including its own 403) is never a policy decision.
+    if (res.headers['x-cube-policy'] === String(res.statusCode)) return res.statusCode
   } catch {
-    console.warn('Cube ID signal unavailable, polling')
+    // Fail closed without writing a permanent suspension.
   }
+  return 503
 }
+
 export async function cubeAllowed(id, sessionUser = null, admin = false, bindingChange = false) {
   if (!enabled) return true
   try {
