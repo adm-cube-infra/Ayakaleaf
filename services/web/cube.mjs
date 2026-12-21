@@ -97,10 +97,11 @@ function request(path, deadline, sessionHeaders) {
   })
 }
 
-export async function status(sub, external = false) {
+export async function status(sub, external = false, revision) {
   if (!sub) return 403
   try {
     const res = await request((external ? '/overleaf/external/' : '/overleaf/') + sub, timeout)
+    if (revision && res.headers['x-cube-revision'] !== revision) return 503
     // A gateway error (including its own 403) is never a policy decision.
     if (res.headers['x-cube-policy'] === String(res.statusCode)) return res.statusCode
   } catch {

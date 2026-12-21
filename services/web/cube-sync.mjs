@@ -5,10 +5,10 @@ import Sessions from './app/src/Features/User/UserSessionsManager.mjs'
 import Audit from './app/src/Features/User/UserAuditLogHandler.mjs'
 import { enabled, provider, subject, status, syncInterval, validCallback, refreshChannel } from './cube.mjs'
 
-async function syncUser(user) {
+async function syncUser(user, revision) {
   const sub = subject(user)
   if (sub === null) return
-  const code = await status(sub)
+  const code = await status(sub, false, revision)
   // Never persist an outage as an administrative decision.
   if (![200, 201, 403].includes(code)) throw Error('Cube directory unavailable')
   const blocked = code === 403
@@ -18,7 +18,7 @@ async function syncUser(user) {
       {...filter, CUBE_SUSPENDED: {$ne: blocked}},
       {$set: {CUBE_SUSPENDED: blocked, CUBE_CLEANUP_PENDING: blocked || Boolean(user.CUBE_CLEANUP_PENDING)}}
     )
-    if (!result.modifiedCount) return
+    if (!result.modifiedCount) throw Error('Cube binding changed')
     console.info('Cube ID policy', String(user._id), blocked ? 'blocked' : 'restored')
     await Audit.promises.addEntry(user._id,
       blocked ? 'account-suspension' : 'account-suspension-lifted',
@@ -26,7 +26,8 @@ async function syncUser(user) {
   } else if (!user.CUBE_CLEANUP_PENDING) return
   if (blocked || user.CUBE_CLEANUP_PENDING) {
     await Sessions.promises.removeSessionsFromRedis({_id: user._id})
-    await User.updateOne({...filter, CUBE_SUSPENDED: blocked}, {$unset: {CUBE_CLEANUP_PENDING: 1}})
+    const cleaned = await User.updateOne({...filter, CUBE_SUSPENDED: blocked}, {$unset: {CUBE_CLEANUP_PENDING: 1}})
+    if (!cleaned.matchedCount) throw Error('Cube binding changed')
   }
 }
 
@@ -37,11 +38,19 @@ export async function handleCallback(req, res) {
   if (!validCallback(req.get('authorization'))) return res.sendStatus(401)
   if (!refresh) return res.sendStatus(503)
   // Ignore the request body. Only IAM's authenticated status response is authoritative.
-  refresh()
+  const revision = req.get('x-cube-revision')
+  if (revision !== undefined && !/^[1-9][0-9]{0,15}$/.test(revision)) {
+    return res.sendStatus(400)
+  }
   try {
     publisher ??= redis.createClient(Settings.redis.pubsub || Settings.redis.web)
     await publisher.publish(refreshChannel, 'refresh')
-    return res.sendStatus(202)
+    if (!revision) {
+      refresh()
+      return res.sendStatus(202)
+    }
+    if (!(await refresh(revision))) return res.sendStatus(503)
+    return res.status(200).type('text/plain').send(revision)
   } catch {
     return res.sendStatus(503)
   }
@@ -49,23 +58,32 @@ export async function handleCallback(req, res) {
 
 export function startSync() {
   if (!enabled || process.env.ENABLED_SERVICES !== 'web') return
-  let running = false
-  let pending = false
-  async function reconcile() {
-    pending = true
-    if (running) return
-    running = true
+  // A callback arriving mid-scan must wait for a new pass. Coalesce
+  // identical requests, and fail closed if IAM advances during a scan.
+  let running
+  let queued
+  function reconcile(revision) {
+    if (running) {
+      if (!queued) {
+        queued = {revision, promise: running.then(() => {
+          queued = undefined
+          return reconcile(revision)
+        })}
+      }
+      return queued.revision === revision ? queued.promise : Promise.resolve(false)
+    }
+    running = scan(revision).finally(() => { running = undefined })
+    return running
+  }
+  async function scan(revision) {
     try {
-      do {
-        pending = false
-        const cursor = User.find({'thirdPartyIdentifiers.providerId': provider},
-          'thirdPartyIdentifiers suspended CUBE_SUSPENDED CUBE_CLEANUP_PENDING').lean().cursor()
-        await cursor.eachAsync(syncUser, {parallel: 3, continueOnError: true})
-      } while (pending)
+      const cursor = User.find({'thirdPartyIdentifiers.providerId': provider},
+        'thirdPartyIdentifiers suspended CUBE_SUSPENDED CUBE_CLEANUP_PENDING').lean().cursor()
+      await cursor.eachAsync(user => syncUser(user, revision), {parallel: 3, continueOnError: true})
+      return true
     } catch (err) {
       console.error('Cube ID reconciliation failed; retrying', err.name, err.code)
-    } finally {
-      running = false
+      return false
     }
   }
   refresh = reconcile
