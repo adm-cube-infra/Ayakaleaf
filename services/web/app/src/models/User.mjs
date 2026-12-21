@@ -247,6 +247,7 @@ export const UserSchema = new Schema(
     completedTutorials: Schema.Types.Mixed,
     suspended: { type: Boolean },
     CUBE_FROZEN: { type: Boolean },
+    CUBE_ADMIN: { type: Boolean },
     CUBE_SUSPENDED: { type: Boolean },
     CUBE_CLEANUP_PENDING: { type: Boolean },
     dsMobileApp: {

@@ -12,18 +12,23 @@ async function syncUser(user, revision) {
   // Never persist an outage as an administrative decision.
   if (![200, 201, 403].includes(code)) throw Error('Cube directory unavailable')
   const blocked = code === 403
+  const admin = code === 201
   const filter = { _id: user._id, thirdPartyIdentifiers: user.thirdPartyIdentifiers }
   if (blocked !== Boolean(user.CUBE_SUSPENDED)) {
     const result = await User.updateOne(
       {...filter, CUBE_SUSPENDED: {$ne: blocked}},
-      {$set: {CUBE_SUSPENDED: blocked, CUBE_CLEANUP_PENDING: blocked || Boolean(user.CUBE_CLEANUP_PENDING)}}
+      {$set: {CUBE_ADMIN: admin, CUBE_SUSPENDED: blocked, CUBE_CLEANUP_PENDING: blocked || Boolean(user.CUBE_CLEANUP_PENDING)}}
     )
     if (!result.modifiedCount) throw Error('Cube binding changed')
     console.info('Cube ID policy', String(user._id), blocked ? 'blocked' : 'restored')
     await Audit.promises.addEntry(user._id,
       blocked ? 'account-suspension' : 'account-suspension-lifted',
       null, '127.0.0.1', {script: 'cube-id', CUBE_LOCAL_SUSPENDED: Boolean(user.suspended)})
-  } else if (!user.CUBE_CLEANUP_PENDING) return
+  } else if (admin !== user.CUBE_ADMIN) {
+    // Display only. Request authorization continues to use live IAM status.
+    const result = await User.updateOne(filter, { $set: { CUBE_ADMIN: admin } })
+    if (!result.matchedCount) throw Error('Cube binding changed')
+  }
   if (blocked || user.CUBE_CLEANUP_PENDING) {
     await Sessions.promises.removeSessionsFromRedis({_id: user._id})
     const cleaned = await User.updateOne({...filter, CUBE_SUSPENDED: blocked}, {$unset: {CUBE_CLEANUP_PENDING: 1}})
@@ -78,7 +83,7 @@ export function startSync() {
   async function scan(revision) {
     try {
       const cursor = User.find({'thirdPartyIdentifiers.providerId': provider},
-        'thirdPartyIdentifiers suspended CUBE_SUSPENDED CUBE_CLEANUP_PENDING').lean().cursor()
+        'thirdPartyIdentifiers suspended CUBE_ADMIN CUBE_SUSPENDED CUBE_CLEANUP_PENDING').lean().cursor()
       await cursor.eachAsync(user => syncUser(user, revision), {parallel: 3, continueOnError: true})
       return true
     } catch (err) {

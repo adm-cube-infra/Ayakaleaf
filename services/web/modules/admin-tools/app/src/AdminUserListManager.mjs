@@ -1,4 +1,4 @@
-import { enabled as cubeEnabled } from '../../../../cube.mjs'
+import { enabled as cubeEnabled, provider as cubeProvider } from '../../../../cube.mjs'
 import _ from 'lodash'
 import Settings from '@overleaf/settings'
 import { User } from '../../../../app/src/models/User.mjs'
@@ -53,6 +53,7 @@ const LIST_FIELDS = [
   'isAdmin',
   'suspended',
   'CUBE_SUSPENDED',
+  'CUBE_ADMIN',
   'signUpDate',
   'lastLoggedIn',
   'lastActive',
@@ -122,6 +123,16 @@ function filters(prefix) {
   const loggedIn = { [f('loginCount')]: { $gt: 0 } }
   const notSuspended = { [f('suspended')]: { $ne: true } }
   if (cubeEnabled) notSuspended[f('CUBE_SUSPENDED')] = { $ne: true }
+  const localAdmin = { [f('isAdmin')]: true }
+  const managed = { [f('thirdPartyIdentifiers.providerId')]: cubeProvider }
+  const admin = cubeEnabled
+    ? {
+        $or: [
+          { ...managed, [f('CUBE_ADMIN')]: true },
+          { $nor: [managed], ...localAdmin },
+        ],
+      }
+    : localAdmin
   const since = yearAgo()
   // lastActive is only written on opening the editor, so a login counts too
   const usedThisYear = [
@@ -149,8 +160,8 @@ function filters(prefix) {
       inactive: { ...notSuspended, ...loggedIn, $nor: usedThisYear },
     },
     role: {
-      admin: { [f('isAdmin')]: true },
-      user: { [f('isAdmin')]: { $ne: true } },
+      admin,
+      user: { $nor: [admin] },
     },
     search: term => ({
       $or: [...nameOrEmailMatches(term, prefix), idMatches(f('_id'), term)],
@@ -249,6 +260,12 @@ function authMethodsOf(user, providerNames = {}) {
   return authMethods
 }
 
+function cubeManaged(authMethods) {
+  return cubeEnabled && authMethods.some(
+    method => method.type === 'oidc' && method.providerId === cubeProvider
+  )
+}
+
 function formatUser(user, providerNames, deletedAt) {
   const authMethods = authMethodsOf(user, providerNames)
   return {
@@ -256,7 +273,7 @@ function formatUser(user, providerNames, deletedAt) {
     email: user.email,
     firstName: user.first_name,
     lastName: user.last_name,
-    isAdmin: Boolean(user.isAdmin),
+    isAdmin: Boolean(cubeManaged(authMethods) ? user.CUBE_ADMIN : user.isAdmin),
     suspended: Boolean(user.suspended || (cubeEnabled && user.CUBE_SUSPENDED)),
     localSuspended: Boolean(user.suspended),
     cubeSuspended: Boolean(cubeEnabled && user.CUBE_SUSPENDED),
@@ -356,7 +373,7 @@ function lockedOnLogin(authMethods) {
     details: all(
       m => m !== 'local' && Boolean(Settings[m]?.updateUserDetailsOnLogin)
     ),
-    isAdmin: all(
+    isAdmin: cubeManaged(authMethods) || all(
       m =>
         m !== 'local' &&
         Boolean(Settings[m]?.attAdmin) &&
