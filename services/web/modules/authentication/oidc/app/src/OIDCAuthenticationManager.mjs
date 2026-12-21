@@ -1,3 +1,4 @@
+import { enabled as cubeEnabled } from '../../../../../cube.mjs'
 import crypto from 'node:crypto'
 import Settings from '@overleaf/settings'
 import UserCreator from '../../../../../app/src/Features/User/UserCreator.mjs'
@@ -48,6 +49,8 @@ const OIDCAuthenticationManager = {
 // If an account from the specified provider is already linked to this user, unlink it, and link the OIDC account to this user.
 // (Is it safe? Concider: If an account from the specified provider is already linked to this user, throw an error)
       user = await User.findOne({ 'email': email }).exec()
+      // A matching email is not proof of ownership of an existing account.
+      if (cubeEnabled && user) return null
       if (!user) {
         const allowedDomains = Settings.oidc.allowedOIDCEmailDomains
         if (

@@ -1,3 +1,4 @@
+import { enabled as cubeEnabled, provider as cubeProvider } from '../../../../cube.mjs'
 import UserGetter from './UserGetter.mjs'
 import OError from '@overleaf/o-error'
 import UserSessionsManager from './UserSessionsManager.mjs'
@@ -383,6 +384,7 @@ const UserPagesController = {
     const result = {}
     if (providers) {
       for (const provider in providers) {
+        if (cubeEnabled && provider === cubeProvider) continue
         const data = providers[provider]
         data.description = req.i18n.translate(
           data.descriptionKey,

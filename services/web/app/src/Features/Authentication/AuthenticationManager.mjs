@@ -1,3 +1,4 @@
+import { enabled as cubeEnabled, subject as cubeSubject } from '../../../../cube.mjs'
 import Settings from '@overleaf/settings'
 import { User } from '../../models/User.mjs'
 import { db, ObjectId } from '../../infrastructure/mongodb.mjs'
@@ -64,7 +65,8 @@ const AuthenticationManager = {
     // between the user returned by Mongoose vs mongodb (such as default values)
     const user = await User.findOne(query).exec()
 
-    if (!user || !user.hashedPassword) {
+    if (!user || !user.hashedPassword ||
+        (cubeEnabled && (user.CUBE_FROZEN || cubeSubject(user) !== null))) {
       return { user: null, match: null }
     }
 

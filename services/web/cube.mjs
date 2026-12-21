@@ -128,9 +128,11 @@ export async function cubeAllowed(id, sessionUser = null, admin = false, binding
   try {
     const user = await client.db('sharelatex').collection('users').findOne(
       {_id: new mongodb.ObjectId(String(id))},
-      {projection: {thirdPartyIdentifiers: 1, suspended: 1, isAdmin: 1, CUBE_SUSPENDED: 1}})
-    if (!user || user.suspended) return false
+      {projection: {thirdPartyIdentifiers: 1, suspended: 1, isAdmin: 1, CUBE_SUSPENDED: 1, CUBE_FROZEN: 1}})
+    if (!user || user.suspended || user.CUBE_FROZEN) return false
     const sub = subject(user)
+    // A session issued before a change of ownership must not cross it.
+    if (session && (session.externalAuth === 'oidc') !== (sub !== null)) return false
     if (sub === null) return !admin || Boolean(user.isAdmin)
     if (!sub || bindingChange || user.CUBE_SUSPENDED) return false
     if (session?.externalAuth === 'oidc' && !await cubeSession(session, 'check', sub)) return false

@@ -33,10 +33,12 @@ function browserEntry(req) {
 const OIDCAuthenticationController = {
   cubeEntries,
   passportLogin(req, res, next) {
+    if (enabled && req.query.intent === 'link') return res.sendStatus(403)
     req.session.intent = req.query.intent
     passport.authenticate(browserEntry(req).strategy)(req, res, next)
   },
   passportLoginCallback(req, res, next) {
+    if (enabled && req.session.intent === 'link') return res.sendStatus(403)
     passport.authenticate(
       browserEntry(req).strategy,
       { keepSessionInfo: true },
@@ -167,6 +169,7 @@ const OIDCAuthenticationController = {
     return { user: true, info: undefined }
   },
   async unlinkAccount(req, res, next) {
+    if (enabled) return res.sendStatus(403)
     try {
       const { user: { _id: userId }, body: { providerId }, ip } = req
       const auditLog = {
