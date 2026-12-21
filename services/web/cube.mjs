@@ -129,7 +129,7 @@ export async function cubeAllowed(id, sessionUser = null, admin = false, binding
   try {
     const user = await client.db('sharelatex').collection('users').findOne(
       {_id: new mongodb.ObjectId(String(id))},
-      {projection: {thirdPartyIdentifiers: 1, suspended: 1, isAdmin: 1, CUBE_SUSPENDED: 1, CUBE_FROZEN: 1}})
+      {projection: {thirdPartyIdentifiers: 1, suspended: 1, isAdmin: 1, CUBE_ADMIN: 1, CUBE_SUSPENDED: 1, CUBE_FROZEN: 1}})
     if (!user || user.suspended || user.CUBE_FROZEN) return false
     const sub = subject(user)
     // A session issued before a change of ownership must not cross it.
@@ -138,6 +138,30 @@ export async function cubeAllowed(id, sessionUser = null, admin = false, binding
     if (!sub || bindingChange || user.CUBE_SUSPENDED) return false
     if (session?.externalAuth === 'oidc' && !await cubeSession(session, 'check', sub)) return false
     const code = await status(sub, external)
+    // First OIDC login can follow the policy callback that predated this user.
+    // Only mirror authoritative decisions for the same, unchanged binding.
+    if (sessionUser && (code === 200 || code === 201) && user.CUBE_ADMIN !== (code === 201)) {
+      const result = await client.db('sharelatex').collection('users').updateOne(
+        {
+          _id: user._id,
+          thirdPartyIdentifiers: user.thirdPartyIdentifiers,
+          CUBE_ADMIN: user.CUBE_ADMIN ?? null,
+          CUBE_SUSPENDED: { $ne: true },
+          CUBE_FROZEN: { $ne: true },
+        },
+        { $set: { CUBE_ADMIN: code === 201 } }
+      )
+      if (!result.matchedCount) {
+        // Another request may already have synchronized this exact user.
+        const current = await client.db('sharelatex').collection('users').findOne(
+          { _id: user._id, thirdPartyIdentifiers: user.thirdPartyIdentifiers,
+            CUBE_ADMIN: code === 201, CUBE_SUSPENDED: { $ne: true },
+            CUBE_FROZEN: { $ne: true }, suspended: { $ne: true } },
+          { projection: { _id: 1 } }
+        )
+        if (!current) return false
+      }
+    }
     if (sessionUser) {
       sessionUser.isAdmin = code === 201
       delete sessionUser.adminRoles
