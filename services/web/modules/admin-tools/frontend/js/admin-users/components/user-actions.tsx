@@ -335,17 +335,17 @@ function UserActions({
         run: ({ toUserId }) =>
           postJSON(`${url}/transfer-projects`, { body: { toUserId } }),
       },
-      user.suspended
+      user.localSuspended
         ? {
             key: 'resume',
             icon: 'play_circle',
-            label: t('enable'),
+            label: user.cubeSuspended ? `Overleaf · ${t('enable')}` : t('enable'),
             run: () => postJSON(`${url}/update`, { body: { suspended: false } }),
           }
         : {
             key: 'suspend',
             icon: 'block',
-            label: t('disable'),
+            label: user.cubeSuspended ? `Overleaf · ${t('disable')}` : t('disable'),
             danger: true,
             run: () => postJSON(`${url}/update`, { body: { suspended: true } }),
           },

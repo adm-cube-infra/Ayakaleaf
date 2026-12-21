@@ -246,6 +246,8 @@ export const UserSchema = new Schema(
     analyticsId: { type: String, required: true },
     completedTutorials: Schema.Types.Mixed,
     suspended: { type: Boolean },
+    CUBE_SUSPENDED: { type: Boolean },
+    CUBE_CLEANUP_PENDING: { type: Boolean },
     dsMobileApp: {
       subscribed: { type: Boolean },
     },

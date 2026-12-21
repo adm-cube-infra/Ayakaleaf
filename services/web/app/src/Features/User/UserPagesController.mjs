@@ -287,6 +287,11 @@ const UserPagesController = {
   },
 
   loginPage(req, res) {
+    res.set('Cache-Control', 'private, no-store')
+    if (SessionManager.isUserLoggedIn(req.session)) {
+      return res.redirect('/project')
+    }
+
     const { query } = parseReq(req, loginPageSchema, { logOnly: true })
 
     // if user is being sent to /login with explicit redirect (redir=/foo),

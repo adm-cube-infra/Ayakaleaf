@@ -1,3 +1,4 @@
+import {enabled, cubeAllowed} from '../../../../cube.mjs'
 import { db } from '../../../../app/src/infrastructure/mongodb.mjs'
 import SecretsHelper from './SecretsHelper.mjs'
 import { ObjectId } from 'mongodb';
@@ -127,8 +128,8 @@ const PersonalAccessTokenManager = {
         }
 
         // Reject tokens of suspended or deleted users
-        let user = await db.users.findOne({ _id: tokenInstance.user_id }, { projection: { suspended: 1 } })
-        if (!user || user.suspended) {
+        let user = await db.users.findOne({ _id: new ObjectId(String(tokenInstance.user_id)) }, { projection: { suspended: 1 } })
+        if (!user || user.suspended || (enabled && !await cubeAllowed(user._id))) {
             logger.debug({}, 'Personal access token user is suspended or deleted')
             return null
         }

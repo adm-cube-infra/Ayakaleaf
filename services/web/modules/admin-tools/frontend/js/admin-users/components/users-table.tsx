@@ -146,6 +146,7 @@ export function StatusBadge({ user }: { user: AdminUser }) {
     return (
       <span className="admin-panel-badge admin-panel-badge-danger">
         {t('disabled')}
+        {user.cubeSuspended && (user.localSuspended ? ' · Cube ID + Overleaf' : ' · Cube ID')}
       </span>
     )
   }
