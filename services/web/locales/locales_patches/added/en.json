@@ -20,6 +20,7 @@
   "link_to_x": "Link to your __provider__ account",
   "link_to_x_description": "You need to authorise __appName__ to access your __provider__ account to allow us to sync your projects.",
   "loading_x_repositories": "Loading your __provider__ repositories",
+  "local_admin_source": "Local",
   "mcp_server": "MCP server",
   "mcp_server_connect_with_git_token": "Connect an AI client with a Git authentication token.",
   "mcp_server_description": "Connect AI clients to this project.",

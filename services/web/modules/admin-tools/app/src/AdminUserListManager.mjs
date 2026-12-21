@@ -268,12 +268,15 @@ function cubeManaged(authMethods) {
 
 function formatUser(user, providerNames, deletedAt) {
   const authMethods = authMethodsOf(user, providerNames)
+  const managed = cubeManaged(authMethods)
+  const isAdmin = Boolean(managed ? user.CUBE_ADMIN : user.isAdmin)
   return {
     id: user._id.toString(),
     email: user.email,
     firstName: user.first_name,
     lastName: user.last_name,
-    isAdmin: Boolean(cubeManaged(authMethods) ? user.CUBE_ADMIN : user.isAdmin),
+    isAdmin,
+    adminSource: cubeEnabled && isAdmin ? (managed ? 'cube' : 'local') : undefined,
     suspended: Boolean(user.suspended || (cubeEnabled && user.CUBE_SUSPENDED)),
     localSuspended: Boolean(user.suspended),
     cubeSuspended: Boolean(cubeEnabled && user.CUBE_SUSPENDED),

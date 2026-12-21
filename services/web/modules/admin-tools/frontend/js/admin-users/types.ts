@@ -8,6 +8,7 @@ export type AdminUser = {
   firstName?: string
   lastName?: string
   isAdmin: boolean
+  adminSource?: 'cube' | 'local'
   suspended: boolean
   cubeSuspended: boolean
   localSuspended: boolean
