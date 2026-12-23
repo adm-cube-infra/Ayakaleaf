@@ -237,7 +237,7 @@ function AccountTab({
           />
         </div>
       ) : (
-        <RoleBadge key="role" isAdmin={user.isAdmin} />
+        <RoleBadge key="role" user={user} />
       ),
     ],
     [t('status'), <StatusBadge key="status" user={user} />],

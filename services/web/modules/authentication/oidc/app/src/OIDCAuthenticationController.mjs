@@ -1,3 +1,4 @@
+import { enabled, cubeSession } from '../../../../../cube.mjs'
 import logger from '@overleaf/logger'
 import jwt from 'jsonwebtoken'
 import passport from 'passport'
@@ -12,14 +13,35 @@ import { emailOnAnotherAccountInfo } from '../../../utils.mjs'
 import ThirdPartyIdentityManager from '../../../../../app/src/Features/User/ThirdPartyIdentityManager.mjs'
 import OIDCAuthenticationManager from './OIDCAuthenticationManager.mjs'
 
+// Keep the stable issuer, confidential token exchange and providerId.
+// Select only configured browser endpoints, never interpolate a request header.
+const cubeEntries = ['CUBE_INTERNAL_DOMAIN', 'CUBE_EXTERNAL_DOMAIN']
+  .map(key => process.env[key]).filter(Boolean)
+  .map(domain => ({
+    host: 'overleaf' + (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain,
+    site: 'https://overleaf' + (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain,
+    id: 'https://id' + (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain,
+    strategy: 'cube-' + domain,
+  }))
+
+function browserEntry(req) {
+  const entry = cubeEntries.find(item => item.host === req.headers.host)
+  const url = process.env.OVERLEAF_OIDC_LOGOUT_URL
+  if (entry) return { ...entry, logout: url && entry.id + new URL(url).pathname }
+  return { strategy: 'openidconnect', site: Settings.siteUrl, logout: url }
+}
+
 const OIDCAuthenticationController = {
+  cubeEntries,
   passportLogin(req, res, next) {
+    if (enabled && req.query.intent === 'link') return res.sendStatus(403)
     req.session.intent = req.query.intent
-    passport.authenticate('openidconnect')(req, res, next)
+    passport.authenticate(browserEntry(req).strategy)(req, res, next)
   },
   passportLoginCallback(req, res, next) {
+    if (enabled && req.session.intent === 'link') return res.sendStatus(403)
     passport.authenticate(
-      'openidconnect',
+      browserEntry(req).strategy,
       { keepSessionInfo: true },
       async function (err, user, info) {
         if (err) {
@@ -29,8 +51,8 @@ const OIDCAuthenticationController = {
           delete req.session.intent
 // After linking, log out from the OIDC provider and redirect back to '/user/settings'.
 // Keycloak supports this; Authentik does not (yet).
-          const logoutUrl = process.env.OVERLEAF_OIDC_LOGOUT_URL
-          const redirectUri = `${Settings.siteUrl.replace(/\/+$/, '')}/user/settings`
+          const logoutUrl = browserEntry(req).logout
+          const redirectUri = `${browserEntry(req).site.replace(/\/+$/, '')}/user/settings`
           return res.redirect(`${logoutUrl}?id_token_hint=${info.idToken}&post_logout_redirect_uri=${encodeURIComponent(redirectUri)}`)
 	}
         if (user) {
@@ -160,6 +182,7 @@ const OIDCAuthenticationController = {
     return { user: true, info: undefined }
   },
   async unlinkAccount(req, res, next) {
+    if (enabled) return res.sendStatus(403)
     try {
       const { user: { _id: userId }, body: { providerId }, ip } = req
       const auditLog = {
@@ -182,15 +205,21 @@ const OIDCAuthenticationController = {
   },
   async passportLogout(req, res, next) {
 // TODO: instead of storing idToken in session, use refreshToken to obtain a new idToken?
+    if (enabled) {
+      if (!await cubeSession(req.session, 'logout')) return res.sendStatus(503)
+      logLogout(req)
+      await endSession(req)
+      return AsyncFormHelper.redirect(req, res, '/login')
+    }
     const idTokenHint = req.session.idToken
     logLogout(req)
     await endSession(req)
-    const logoutUrl = process.env.OVERLEAF_OIDC_LOGOUT_URL
-    const redirectUri = Settings.siteUrl
+    const logoutUrl = browserEntry(req).logout
+    const redirectUri = browserEntry(req).site
     AsyncFormHelper.redirect(req, res, `${logoutUrl}?id_token_hint=${idTokenHint}&post_logout_redirect_uri=${encodeURIComponent(redirectUri)}`)
   },
   passportLogoutCallback(req, res, next) {
-    const redirectUri = Settings.siteUrl
+    const redirectUri = browserEntry(req).site
     res.redirect(redirectUri)
   },
 }

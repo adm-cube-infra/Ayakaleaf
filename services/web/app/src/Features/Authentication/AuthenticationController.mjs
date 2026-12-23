@@ -1,3 +1,4 @@
+import {enabled, cubeAllowed, denyCube} from '../../../../cube.mjs'
 import AuthenticationManager from './AuthenticationManager.mjs'
 import SessionManager from './SessionManager.mjs'
 import OError from '@overleaf/o-error'
@@ -186,6 +187,7 @@ const AuthenticationController = {
       return AsyncFormHelper.redirect(req, res, '/login')
     } // OAuth2 'state' mismatch
 
+    if (enabled && !await cubeAllowed(user._id, user)) return denyCube(req, res)
     if (user.suspended) {
       return AsyncFormHelper.redirect(req, res, '/account-suspended')
     }

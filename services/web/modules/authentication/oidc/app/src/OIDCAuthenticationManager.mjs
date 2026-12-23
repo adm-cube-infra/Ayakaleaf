@@ -1,3 +1,4 @@
+import { enabled as cubeEnabled } from '../../../../../cube.mjs'
 import crypto from 'node:crypto'
 import Settings from '@overleaf/settings'
 import UserCreator from '../../../../../app/src/Features/User/UserCreator.mjs'
@@ -58,15 +59,10 @@ const OIDCAuthenticationManager = {
     try {
       user = await ThirdPartyIdentityManager.promises.login(providerId, oidcUserId, oidcUserData)
     } catch {
-// A user with the specified OIDC ID and provider ID is not found. Search for a user with the given email.
-// If no user exists with this email, create a new user and link the OIDC account to it (provided this is allowed by allowedOIDCEmailDomains).
-// If a user exists but no account from the specified OIDC provider is linked to this user, link the OIDC account to this user.
-// If an account from the specified provider is already linked to this user, unlink it, and link the OIDC account to this user.
-// (Is it safe? Concider: If an account from the specified provider is already linked to this user, throw an error)
-      user = await User.findOne({ 'email': email }).exec()
-      // An existing account is linked only if the IdP vouches for the email,
-      // else anyone the IdP gives that email could take it over; its owner
-      // logs in another way and links it from the settings page instead
+      user = await User.findOne({ email }).exec()
+      // Only IAM can link an existing account in Cube mode, even with verified email.
+      if (user && cubeEnabled) return null
+      // Other OIDC providers must vouch for the exact email before linking.
       if (user && !emailVerifiedByIdP(profile)) {
         throw new Errors.UnconfirmedEmailError()
       }

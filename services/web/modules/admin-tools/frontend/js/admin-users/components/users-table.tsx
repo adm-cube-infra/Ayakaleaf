@@ -122,11 +122,13 @@ export function AuthBadge({ method }: { method: AuthMethod }) {
 }
 
 // CE has one permission role, the site admin; everyone else is a user
-export function RoleBadge({ isAdmin }: { isAdmin: boolean }) {
+export function RoleBadge({ user }: { user: AdminUser }) {
   const { t } = useTranslation()
-  return isAdmin ? (
+  return user.isAdmin ? (
     <span className="admin-panel-badge admin-panel-badge-admin">
       {t('admin_titlecase')}
+      {user.adminSource === 'cube' && ' · Cube ID'}
+      {user.adminSource === 'local' && ` · ${t('local_admin_source')}`}
     </span>
   ) : (
     <span className="admin-panel-badge">{t('user')}</span>
@@ -146,6 +148,7 @@ export function StatusBadge({ user }: { user: AdminUser }) {
     return (
       <span className="admin-panel-badge admin-panel-badge-danger">
         {t('disabled')}
+        {user.cubeSuspended && (user.localSuspended ? ' · Cube ID + Overleaf' : ' · Cube ID')}
       </span>
     )
   }
@@ -273,6 +276,11 @@ function UserRow({
           </div>
         )}
         <MatchedEmails emails={matchedEmails} />
+        {user.adminSource && (
+          <div className="d-lg-none">
+            <RoleBadge user={user} />
+          </div>
+        )}
       </td>
       <td className={COLUMN.login}>
         <div className="admin-panel-badges">
@@ -286,7 +294,7 @@ function UserRow({
       </td>
       <td className={COLUMN.role}>
         <div className="admin-panel-badges">
-          <RoleBadge isAdmin={user.isAdmin} />
+          <RoleBadge user={user} />
         </div>
       </td>
       <td className={COLUMN.status}>

@@ -1,4 +1,5 @@
 import AuthenticationController from "../../../../app/src/Features/Authentication/AuthenticationController.mjs"
+import SessionManager from '../../../../app/src/Features/Authentication/SessionManager.mjs'
 import Settings from "@overleaf/settings"
 import Path from 'path'
 
@@ -9,7 +10,10 @@ export const localLoginDisabled = () =>
 
 export default {
   async loginPage(req, res, next) {
-    // return res.json({ message: 'Login successful' })
+    res.set('Cache-Control', 'private, no-store')
+    if (SessionManager.isUserLoggedIn(req.session)) {
+      return res.redirect('/project')
+    }
     // if user is being sent to /login with explicit redirect (redir=/foo),
     // such as being sent from the editor to /login, then set the redirect explicitly
     if (
@@ -33,7 +37,10 @@ export default {
   },
 
   async ldapLoginPage(req, res, next) {
-    // return res.json({ message: 'Login successful' })
+    res.set('Cache-Control', 'private, no-store')
+    if (SessionManager.isUserLoggedIn(req.session)) {
+      return res.redirect('/project')
+    }
     // if user is being sent to /login with explicit redirect (redir=/foo),
     // such as being sent from the editor to /login, then set the redirect explicitly
     if (

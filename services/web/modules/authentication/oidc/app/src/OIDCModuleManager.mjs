@@ -41,6 +41,14 @@ const OIDCModuleManager = {
           OIDCAuthenticationController.doPassportLogin
         )
       )
+      for (const entry of OIDCAuthenticationController.cubeEntries) {
+        passport.use(entry.strategy, new OIDCStrategy({
+          ...oidcOptions,
+          sessionKey: 'oidc:' + entry.strategy,
+          authorizationURL: entry.id + '/application/o/authorize/',
+          callbackURL: entry.site + '/oidc/login/callback',
+        }, OIDCAuthenticationController.doPassportLogin))
+      }
       callback(null)
     } catch (error) {
       callback(error)
