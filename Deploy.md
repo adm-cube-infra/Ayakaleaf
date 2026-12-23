@@ -1,0 +1,246 @@
+# Ayakaleaf 接入 Cube ID
+
+使用 `cube-server-pro`。仅维护独立站点时阅读 [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/blob/server-pro/Deploy.md)。先完成门户与 SSO 安装。此处使用单台 M 上的 Docker Compose，Overleaf 和 Git Bridge 各有独立镜像，不依赖 AI 或 Usage。
+
+## 从当前分支构建
+
+在干净的 amd64 构建机上使用 Docker Buildx、Git、jq 和 Bash。在运行 Toolkit 的主机上使用默认 docker 驱动的构建器，确保下一步能读取本地基础镜像。工作目录应为新克隆，下面的翻译准备步骤会修改构建副本。版本号与 Toolkit 的 `config/version` 保持一致。使用本地镜像，不需要运行 GitHub Actions 或推送镜像。
+
+```bash
+set -euo pipefail
+git clone --branch cube-server-pro --single-branch https://github.com/adm-cube-infra/Ayakaleaf.git ayakaleaf-build
+cd ayakaleaf-build
+git rev-parse HEAD
+(
+
+docker run --rm -v "$(pwd)":/workspace -w /workspace node:24.18.1 sh -c "corepack enable && yarn install --mode=update-lockfile"
+# Apply the highest-versioned locale patch over the base locales before extracting
+patch_dir=$(printf '%s\n' services/web/locales/locales_patches/v*/ | sort -V | tail -n1)
+if [ -d "$patch_dir" ]; then
+  echo "Applying locale patch: $patch_dir"
+  cp "$patch_dir"*.json services/web/locales/
+else
+  echo "No locale patch directory found; skipping"
+fi
+# Merge the added translations over the patched locales
+for f in services/web/locales/locales_patches/added/*.json; do
+  [ -f "$f" ] || continue  # no added translations
+  lang=$(basename "$f")
+  [ "$lang" = added-translations.json ] && continue
+  jq -s '.[0] * .[1]' "services/web/locales/$lang" "$f" > "$f.tmp"
+  mv "$f.tmp" "services/web/locales/$lang"
+done
+cd ./server-ce/
+cp .dockerignore ../
+)
+
+docker buildx build --platform linux/amd64 --load -t local/leaf-base:6.3.4 -f server-ce/Dockerfile-base .
+docker buildx build --platform linux/amd64 --load --build-arg OVERLEAF_BASE_TAG=local/leaf-base:6.3.4 -t local/leaf-cube:6.3.4 -f server-ce/Dockerfile .
+docker buildx build --platform linux/amd64 --load -t local/leaf-bridge:6.3.4 -f services/git-bridge/Dockerfile services/git-bridge
+docker image inspect local/leaf-cube:6.3.4 local/leaf-bridge:6.3.4 --format '{{.Id}}'
+```
+
+若构建与部署不在同机，在构建机执行 `docker save local/leaf-cube:6.3.4 local/leaf-bridge:6.3.4 | gzip >leaf-images.tar.gz`，核对校验和后在目标机执行 `docker load -i leaf-images.tar.gz`。更新时记录旧镜像 ID，保留可回滚标签。不要把配置和数据库放入构建上下文。
+
+## 实例配置与状态接口
+
+在门户 **应用管理** 登记独立内网 HTTPS 地址，需要外网时同时填写公网地址。保存后打开 **接入配置**，将整份 JSON 通过受保护渠道保存到 `/root/lab/ov/access.json`，权限 0600。目录用 `install -d -m700 /root/lab/ov` 创建。以下命令在已完成 [Portal 安装](https://github.com/adm-cube-infra/Portal/blob/main/Deploy.md) 的 M 上运行。每个实例使用独立目录、域名、端口、凭据和数据卷。不要把密钥写进仓库。
+
+```bash
+APP=ov PORT=9445
+
+set -euo pipefail
+cd /root/lab
+source ./site
+umask 077
+# APP 为本次实例目录名，PORT 为本机接收端独占的回环端口
+mkdir -p "$APP"
+export APP PORT
+python3 - <<'PY'
+from pathlib import Path
+import json,os,re
+p=Path(os.environ["APP"])
+d=json.loads((p/"access.json").read_text())
+r=d["receiver"]
+kind,=r["clients"]
+assert r["site"]==d["client_id"] and re.fullmatch(kind+"[a-f0-9]{20}",r["site"])
+assert re.fullmatch("[a-z0-9.-]+",d["CUBE_INTERNAL_HOST"])
+r["port"]=int(os.environ["PORT"])
+for name,value in {"receiver.json":json.dumps(r),"oidc":d["client_secret"],"slo":r["clients"][kind],"site":r["site"],"host":d["CUBE_INTERNAL_HOST"]}.items():
+    (p/name).write_text(value)
+PY
+export SITE=$(cat "$APP/site") HOST=$(cat "$APP/host")
+bash edge/install-receiver "$APP/receiver.json" tls.crt tls.key
+systemctl is-active "cube-edge-$SITE"
+sed "s/9444/$PORT/g" edge/module.nginx >"/etc/nginx/$APP-module.inc"
+```
+
+为新站点生成 `variables.env`，如需调整先编辑此文件再启动。已有站点须保留原有邀请令牌和会话密钥。`CUBE_TLS_SPKI_SHA256` 可留空，HTTPS 证书仍需有效。OIDC 回调以门户导出的 `redirect_uri` 为准。
+
+```bash
+cd /root/lab/ov
+test ! -e variables.env
+python3 - <<'PY'
+from pathlib import Path
+import os,json,secrets
+d=json.loads(Path('access.json').read_text())
+base='https://'+os.environ['ID']+'/application/o/'
+assert d['issuer']==base+d['client_id']+'/'
+cfg=dict(
+    EXTERNAL_AUTH='oidc',OVERLEAF_ALLOW_PUBLIC_REGISTRATION='false',
+    OVERLEAF_REQUIRE_REGISTRATION_NAME='true',OVERLEAF_CONFIG_SERVER_PRO='true',
+    OVERLEAF_SITE_URL='https://'+d['CUBE_INTERNAL_HOST'],
+    CUBE_HOST_SUFFIX=os.environ['SUFFIX'],CUBE_INTERNAL_DOMAIN=os.environ['IN'],
+    CUBE_EXTERNAL_DOMAIN=os.environ['OUT'],CUBE_INTERNAL_HOST=d['CUBE_INTERNAL_HOST'],
+    CUBE_EXTERNAL_HOST=d.get('CUBE_EXTERNAL_HOST',''),
+    OVERLEAF_OIDC_PROVIDER_NAME='Cube ID',OVERLEAF_OIDC_ISSUER=d['issuer'],
+    OVERLEAF_OIDC_AUTHORIZATION_URL=base+'authorize/',
+    OVERLEAF_OIDC_LOGOUT_URL=d['issuer']+'end-session/',
+    OVERLEAF_OIDC_TOKEN_URL=base+'token/',OVERLEAF_OIDC_USER_INFO_URL=base+'userinfo/',
+    OVERLEAF_OIDC_CLIENT_ID=d['client_id'],OVERLEAF_OIDC_CLIENT_SECRET=d['client_secret'],
+    CUBE_STATUS_URL='https://'+os.environ['M'],CUBE_TOKEN=d['receiver']['clients']['overleaf'],
+    CUBE_ENABLED='true',CUBE_PROVIDER_ID='oidc',CUBE_TLS_SPKI_SHA256='',
+    CUBE_TIMEOUT_MS=5000,CUBE_SYNC_MS=30000,CUBE_RECHECK_MS=10000,
+    OVERLEAF_INVITE_TOKEN_SECRET=secrets.token_hex(32),OVERLEAF_SESSION_SECRET=secrets.token_hex(32),
+    GIT_BRIDGE_ENABLED='true',GIT_BRIDGE_HOST='git-bridge',GIT_BRIDGE_PORT=8000)
+Path('variables.env').write_text(''.join(k+'='+str(v)+'\n' for k,v in cfg.items()))
+PY
+chmod 600 variables.env
+
+cd /root/lab/ov
+cat >/etc/nginx/ov-extra.inc <<'NGINX'
+location ^~ /git/ {
+  proxy_pass http://127.0.0.1:8081;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Proto https;
+  client_max_body_size 256m;
+}
+NGINX
+bash ../app-proxy ov 8081
+cat >status.template <<'NGINX'
+# Include in the Overleaf adapter TLS server.
+location ~ "^/overleaf/(?:external/)?[0-9a-f-]{36}$" {
+    access_log off;
+    if ($request_method != GET) { return 405; }
+    if ($http_authorization != "Bearer __CUBE_TOKEN__") { return 401; }
+    proxy_pass_request_headers off;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_cache off;
+    proxy_read_timeout 5s;
+    add_header Cache-Control "no-store" always;
+    add_header X-Cube-Policy $upstream_status always;
+    proxy_pass http://unix:/var/lib/cube-edge/local/status.sock;
+}
+
+location ~ "^/slo/(check|logout)$" {
+    access_log off;
+    if ($request_method != POST) { return 405; }
+    if ($http_authorization != "Bearer __CUBE_TOKEN__") { return 401; }
+    proxy_pass_request_headers off;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header X-Cube-Subject $http_x_cube_subject;
+    proxy_set_header X-Cube-Session $http_x_cube_session;
+    proxy_cache off;
+    proxy_pass http://unix:/var/lib/cube-edge/local/slo.sock;
+}
+NGINX
+python3 - <<'PY'
+from pathlib import Path
+s=Path("status.template").read_text().replace("__CUBE_TOKEN__",Path("slo").read_text().strip())
+s=s.replace("/var/lib/cube-edge/local","/var/lib/cube-edge-"+Path("site").read_text().strip()+"/local")
+Path("/etc/nginx/ov-status.inc").write_text(s)
+PY
+chmod 600 /etc/nginx/ov-status.inc
+```
+
+## 启动 MongoDB、Redis、Web 和 Git Bridge
+
+使用下列 Compose 或 [Toolkit](https://github.com/adm-cube-infra/Ayakaleaf-toolkit/blob/master/Deploy.md) 二选一。参考配置使用前者。先限制站点到可信管理员来源，配置完首位管理员再放开。MongoDB 8 要求宿主机支持相应 CPU 指令集。
+
+```bash
+cd /root/lab/ov
+printf 'ID=%s\nM=%s\nCOMPOSE_PROJECT_NAME=ov\n' "$ID" "$M" >.env
+cat >compose.yaml <<'YAML'
+services:
+  mongo:
+    image: mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+    command:
+    - --replSet
+    - overleaf
+    - --bind_ip_all
+    - --wiredTigerCacheSizeGB
+    - '0.3'
+    volumes:
+    - mongo:/data/db
+    restart: unless-stopped
+  redis:
+    image: redis:7.4@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+    volumes:
+    - redis:/data
+    restart: unless-stopped
+  sharelatex:
+    image: local/leaf-cube:6.3.4
+    restart: unless-stopped
+    depends_on:
+    - mongo
+    - redis
+    ports:
+    - 127.0.0.1:8081:80
+    volumes:
+    - data:/var/lib/overleaf
+    - /etc/ssl/certs/ca-certificates.crt:/cube.crt:ro
+    env_file:
+    - variables.env
+    environment:
+      OVERLEAF_MONGO_URL: mongodb://mongo/sharelatex?replicaSet=overleaf
+      OVERLEAF_REDIS_HOST: redis
+      REDIS_HOST: redis
+      V1_HISTORY_URL: http://sharelatex:3100/api
+      OVERLEAF_BEHIND_PROXY: 'true'
+      OVERLEAF_SECURE_COOKIE: 'true'
+      NODE_EXTRA_CA_CERTS: /cube.crt
+    extra_hosts:
+    - ${ID}:${M}
+  git-bridge:
+    image: local/leaf-bridge:6.3.4
+    pull_policy: never
+    restart: unless-stopped
+    command:
+    - /server-pro-start.sh
+    user: root
+    environment:
+      GIT_BRIDGE_API_BASE_URL: http://sharelatex:3000/api/v0
+      GIT_BRIDGE_OAUTH2_SERVER: http://sharelatex
+      GIT_BRIDGE_POSTBACK_BASE_URL: http://git-bridge:8000
+      GIT_BRIDGE_ROOT_DIR: /data
+      GIT_BRIDGE_JVM_ARGS: -Xms32m -Xmx384m -XX:+ExitOnOutOfMemoryError
+      GIT_BRIDGE_USER_PASSWORD_ENABLED: 'false'
+    volumes:
+    - gitdata:/data
+volumes:
+  mongo: {}
+  data: {}
+  redis: {}
+  gitdata: {}
+
+YAML
+docker compose config --quiet
+docker compose up -d mongo redis
+until docker compose exec -T mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null;do sleep 3;done
+docker compose exec -T mongo mongosh --quiet --eval 'if(!db.hello().setName) rs.initiate({_id:"overleaf",members:[{_id:0,host:"mongo:27017"}]})'
+until docker compose exec -T mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary?0:1)';do sleep 2;done
+
+subnet=$(docker network inspect ov_default --format '{{(index .IPAM.Config 0).Subnet}}')
+sed -i "/include .*edge\/logout.nginx;/a\ include /etc/nginx/ov-status.inc;" /etc/nginx/conf.d/internal.conf
+sed -i "0,/allow $M; deny all;/s|allow $M; deny all;|allow $M; allow $subnet; deny all;|" /etc/nginx/conf.d/internal.conf
+nginx -t && systemctl reload nginx
+docker compose up -d --pull never
+docker compose ps
+```
+
+上段从 `subnet=$(...)` 开始的命令把本实例容器网段加入管理 IP 虚拟主机，并装载状态接口。其他部署方式需要替换实际网络名。多实例使用不同的状态服务 HTTPS 地址、令牌和独立的 Nginx 虚拟主机，不要把第二份同路径的状态规则加进同一个 server。异机时将状态接口放在 Overleaf 所在主机的内网 HTTPS 虚拟主机，调整 `CUBE_STATUS_URL` 和证书，接收端回调仍指向管理机。
+
+门户中启用应用并授权。访问 `/oidc/login`，核对跳转到项目页，创建项目并保存，生成 Git Token。使用 `git ls-remote https://git@站点域名/git/项目ID HEAD`，按提示输入令牌。检查撤权、退出、管理员来源与独立账号。遇到 502 先看 `docker compose logs --tail=100 sharelatex git-bridge`，核对 Git Bridge 路径、MongoDB 主节点和证书。升级前备份 Mongo、data、gitdata、variables.env 及原镜像；用 `docker compose stop` 停站，保留卷。沙箱编译另见 [TeX Live](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full/blob/main/Deploy.md)。
