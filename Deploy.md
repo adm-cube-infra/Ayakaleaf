@@ -12,6 +12,8 @@
 
 构建机需要 Bash、Git、Python 3、C/C++ 工具链、Node.js 24.22.3 和 Yarn 4.18.0。Node.js 22 可能在预编译 Pug 时因 `index.ts` 中的 `import type` 报错。预留至少 8 GiB 可用内存。若通过 Corepack 安装 Yarn，执行 `corepack enable && corepack install --global yarn@4.18.0`。构建机可以是 ARM64，Docker 构建和 Maven 打包均在 amd64 的 M 执行。下面使用有 root 部署权限的 SSH 别名 M，按现场替换。先确认 M 可以从 GHCR 拉取镜像并访问 Maven Central，构建机可访问 Yarn 仓库。首次解析锁文件时即使已有包缓存也可能需要联网。
 
+冷构建会从 Git 打包 `fast-crc32c`。其 Yarn Classic 安装阶段会尝试编译仅用于开发的 `sse4_crc32`，可能触发 `YN0058`。下方在临时 HOME 中写入仅供 Yarn Classic 读取的 `.yarnrc`，跳过该阶段的安装脚本。项目的 Yarn 4 仍按仓库配置执行安装脚本。代理请通过环境变量传入，子 shell 结束后恢复原 HOME。
+
 ```bash
 set -euo pipefail
 M_SSH=M
@@ -27,6 +29,10 @@ export CYPRESS_INSTALL_BINARY=0 NODE_OPTIONS=--max-old-space-size=4850 YARN_ENAB
 test "$(node -p 'process.versions.node.split(".")[0]')" = 24
 test "$(yarn --version)" = 4.18.0
 (
+export COREPACK_HOME="${COREPACK_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/node/corepack}"
+export HOME="$work/yarn-home"
+mkdir -p "$HOME"
+printf '%s\n' '--install.ignore-scripts true' > "$HOME/.yarnrc"
 yarn install --mode=update-lockfile
 patch_dir=$(printf '%s\n' services/web/locales/locales_patches/v*/ | sort -V | tail -n1)
 cp "$patch_dir"*.json services/web/locales/
