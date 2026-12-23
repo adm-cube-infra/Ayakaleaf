@@ -110,6 +110,8 @@ export async function status(sub, external = false, revision) {
   return 503
 }
 
+const expiredSessions = new WeakSet()
+
 // Only inspect the token saved server-side by passport after OIDC login.
 export async function cubeSession(session, action = 'check', expectedSub) {
   try {
@@ -118,6 +120,7 @@ export async function cubeSession(session, action = 'check', expectedSub) {
     const res = await request('/slo/' + action, timeout, {
       'X-Cube-Subject': claims.sub, 'X-Cube-Session': claims.cube_session,
     })
+    if (action === 'check' && res.statusCode === 401) expiredSessions.add(session)
     return res.statusCode === 204
   } catch {
     return false
@@ -172,6 +175,11 @@ export async function cubeAllowed(id, sessionUser = null, admin = false, binding
   }
 }
 export function denyCube(req, res) {
+  res.set('Cache-Control', 'no-store')
+  if (expiredSessions.has(req.session) && req.method === 'GET' &&
+      req.get('Sec-Fetch-Mode') === 'navigate' && req.accepts('html')) {
+    return req.session.destroy(() => res.redirect('/login'))
+  }
   if (req.session) req.session.destroy(() => {})
   return res.status(403).send('Cube ID access denied or temporarily unavailable')
 }

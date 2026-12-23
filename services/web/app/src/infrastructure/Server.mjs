@@ -231,6 +231,14 @@ if (Features.hasFeature('saas')) {
 webRouter.use(passport.initialize())
 webRouter.use(passport.session())
 if (enabled) {
+  const registration = process.env.OVERLEAF_ALLOW_PUBLIC_REGISTRATION
+  if (registration !== 'true' && !registration?.startsWith('@')) {
+    // Avoid saving a disabled registration URL as the OIDC return destination.
+    webRouter.get('/register', (req, res) => {
+      res.set('Cache-Control', 'no-store')
+      res.redirect(SessionManager.getSessionUser(req.session) ? '/project' : '/login')
+    })
+  }
   webRouter.use(async (req, res, next) => {
     const user = SessionManager.getSessionUser(req.session)
     if (!user) return next()
