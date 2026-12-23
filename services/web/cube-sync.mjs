@@ -1,5 +1,6 @@
 import redis from '@overleaf/redis-wrapper'
 import Settings from '@overleaf/settings'
+import { db } from './app/src/infrastructure/mongodb.mjs'
 import { User } from './app/src/models/User.mjs'
 import Sessions from './app/src/Features/User/UserSessionsManager.mjs'
 import Audit from './app/src/Features/User/UserAuditLogHandler.mjs'
@@ -30,6 +31,16 @@ async function syncUser(user, revision) {
     if (!result.matchedCount) throw Error('Cube binding changed')
   }
   if (blocked || user.CUBE_CLEANUP_PENDING) {
+    // A temporary sync failure must not resurrect a token after reactivation.
+    // Recheck the binding before retrying cleanup for a suspended user.
+    if (!await User.exists({ ...filter, CUBE_SUSPENDED: blocked })) {
+      throw Error('Cube binding changed')
+    }
+    await db.oauthAccessTokens.deleteMany({
+      type: 'personal_access_token',
+      scope: 'git_bridge',
+      user_id: { $in: [String(user._id), user._id] },
+    })
     await Sessions.promises.removeSessionsFromRedis({_id: user._id})
     const cleaned = await User.updateOne({...filter, CUBE_SUSPENDED: blocked}, {$unset: {CUBE_CLEANUP_PENDING: 1}})
     if (!cleaned.matchedCount) throw Error('Cube binding changed')

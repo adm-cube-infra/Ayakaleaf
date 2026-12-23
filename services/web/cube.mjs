@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 // Bind the selected gateway to a single HTTP request, including OAuth token checks.
 const entry = new AsyncLocalStorage()
 export function isExternal(host) {
-  return Boolean(env.CUBE_EXTERNAL_DOMAIN) && host === 'overleaf' + (env.CUBE_HOST_SUFFIX || '') + '.' + env.CUBE_EXTERNAL_DOMAIN
+  return Boolean(env.CUBE_EXTERNAL_DOMAIN) && host === (env.CUBE_EXTERNAL_HOST || 'overleaf' + (env.CUBE_HOST_SUFFIX || '') + '.' + env.CUBE_EXTERNAL_DOMAIN)
 }
 export function cubeEntry(req, res, next) {
   entry.run(isExternal(req.headers.host), next)

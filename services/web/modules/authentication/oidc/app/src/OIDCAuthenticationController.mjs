@@ -15,14 +15,13 @@ import OIDCAuthenticationManager from './OIDCAuthenticationManager.mjs'
 
 // Keep the stable issuer, confidential token exchange and providerId.
 // Select only configured browser endpoints, never interpolate a request header.
-const cubeEntries = ['CUBE_INTERNAL_DOMAIN', 'CUBE_EXTERNAL_DOMAIN']
-  .map(key => process.env[key]).filter(Boolean)
-  .map(domain => ({
-    host: 'overleaf' + (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain,
-    site: 'https://overleaf' + (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain,
-    id: 'https://id' + (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain,
-    strategy: 'cube-' + domain,
-  }))
+const cubeEntries = ['INTERNAL', 'EXTERNAL'].flatMap(side => {
+  const domain = process.env[`CUBE_${side}_DOMAIN`]
+  if (!domain) return []
+  const suffix = (process.env.CUBE_HOST_SUFFIX || '') + '.' + domain
+  const host = process.env[`CUBE_${side}_HOST`] || 'overleaf' + suffix
+  return [{ host, site: 'https://' + host, id: 'https://id' + suffix, strategy: 'cube-' + domain }]
+})
 
 function browserEntry(req) {
   const entry = cubeEntries.find(item => item.host === req.headers.host)
