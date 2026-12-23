@@ -1,5 +1,6 @@
 import { enabled, cubeSession } from '../../../../../cube.mjs'
 import logger from '@overleaf/logger'
+import jwt from 'jsonwebtoken'
 import passport from 'passport'
 import Settings from '@overleaf/settings'
 import AuthenticationController from '../../../../../app/src/Features/Authentication/AuthenticationController.mjs'
@@ -85,7 +86,9 @@ const OIDCAuthenticationController = {
   async doPassportLogin(req, issuer, uiProfile, idProfile, context, idToken, accessToken, refreshToken, params, done) {
     // The 10-arg form is the only one where passport-openidconnect exposes the raw
     // userinfo claims (uiProfile._json), which non-standard admin claims live in
-    const profile = { ...idProfile, ...uiProfile }
+    // passport-openidconnect checked the ID token but keeps few of its claims;
+    // some, such as Entra's xms_edov, are not in userinfo
+    const profile = { ...idProfile, ...uiProfile, idTokenClaims: jwt.decode(idToken) }
     let user, info
     try {
       if(req.session.intent === 'link') {
@@ -123,6 +126,16 @@ const OIDCAuthenticationController = {
     } catch (error) {
       if (error instanceof Errors.EmailExistsError) {
         return { user: false, info: emailOnAnotherAccountInfo(req) }
+      }
+      if (error instanceof Errors.UnconfirmedEmailError) {
+        return {
+          user: false,
+          info: {
+            status: 409,
+            type: 'error',
+            text: req.i18n.translate('email_already_registered_sso'),
+          },
+        }
       }
       logger.debug({ email : profile.emails[0].value }, `OIDC login failed: ${error}`)
       return {

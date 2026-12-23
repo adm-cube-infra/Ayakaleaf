@@ -42,22 +42,29 @@ function requireRegistrationName() {
 }
 
 function readRegistrationName(req, res) {
-  if (!requireRegistrationName()) return {}
+  const required = requireRegistrationName()
 
   const name = {}
   for (const field of ['first_name', 'last_name']) {
     const value = req.body[field]
-    const trimmed = typeof value === 'string' ? value.trim() : ''
-    const normalized = sanitizeControlCharacters(trimmed)
-    if (!normalized || normalized.length > MAX_NAME_LENGTH) {
+    const raw = typeof value === 'string' ? value : ''
+    const trimmed = raw.trim()
+    const normalized = /[^\s\p{Cc}\p{Cf}]/u.test(trimmed)
+      ? sanitizeControlCharacters(trimmed)
+      : ''
+    const invalid =
+      (value != null && typeof value !== 'string') ||
+      raw.length > MAX_NAME_LENGTH ||
+      normalized.length > MAX_NAME_LENGTH
+    if (invalid || (required && !normalized)) {
       const t = req.i18n.translate
-      const error = normalized ? 'invalid_request' : 'this_field_is_required'
+      const error = invalid ? 'invalid_request' : 'this_field_is_required'
       res.status(400).json({
         message: { type: 'error', text: `${t(field)}: ${t(error)}` },
       })
       return null
     }
-    name[field] = normalized
+    if (normalized) name[field] = normalized
   }
   return name
 }
@@ -116,7 +123,7 @@ export default {
       { _id: 1 }
     )
     UserRegistrationHandler.registerNewUserAndSendActivationEmail(
-      email,
+      EmailHelper.parseEmail(email),
       name,
       req.language,
       (error, user, setNewPasswordUrl) => {

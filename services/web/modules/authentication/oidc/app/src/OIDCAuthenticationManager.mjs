@@ -6,11 +6,27 @@ import UserGetter from '../../../../../app/src/Features/User/UserGetter.mjs'
 import ThirdPartyIdentityManager from '../../../../../app/src/Features/User/ThirdPartyIdentityManager.mjs'
 import { ParallelLoginError } from '../../../../../app/src/Features/Authentication/AuthenticationErrors.mjs'
 import { User } from '../../../../../app/src/models/User.mjs'
+import Errors from '../../../../../app/src/Features/Errors/Errors.js'
 import {
   accountBeforeLogin,
   logLoginChanges,
   logLoginEntry,
 } from '../../../auditLog.mjs'
+
+// OIDC's email_verified, a string in Amazon Cognito's userinfo, or Microsoft
+// Entra's xms_edov, true or "1", which Entra sends in the ID token only. Claims
+// vouch only for the email next to them, in userinfo or in the ID token.
+function emailVerifiedByIdP(profile) {
+  const email = profile.emails[0].value
+  return [profile._json, profile.idTokenClaims].some(
+    claims =>
+      claims?.email === email &&
+      (claims.email_verified === true ||
+        claims.email_verified === 'true' ||
+        claims.xms_edov === true ||
+        claims.xms_edov === '1')
+  )
+}
 
 const OIDCAuthenticationManager = {
   async findOrCreateUser(profile, auditLog) {
@@ -43,14 +59,13 @@ const OIDCAuthenticationManager = {
     try {
       user = await ThirdPartyIdentityManager.promises.login(providerId, oidcUserId, oidcUserData)
     } catch {
-// A user with the specified OIDC ID and provider ID is not found. Search for a user with the given email.
-// If no user exists with this email, create a new user and link the OIDC account to it (provided this is allowed by allowedOIDCEmailDomains).
-// If a user exists but no account from the specified OIDC provider is linked to this user, link the OIDC account to this user.
-// If an account from the specified provider is already linked to this user, unlink it, and link the OIDC account to this user.
-// (Is it safe? Concider: If an account from the specified provider is already linked to this user, throw an error)
-      user = await User.findOne({ 'email': email }).exec()
-      // A matching email is not proof of ownership of an existing account.
-      if (cubeEnabled && user) return null
+      user = await User.findOne({ email }).exec()
+      // Only IAM can link an existing account in Cube mode, even with verified email.
+      if (user && cubeEnabled) return null
+      // Other OIDC providers must vouch for the exact email before linking.
+      if (user && !emailVerifiedByIdP(profile)) {
+        throw new Errors.UnconfirmedEmailError()
+      }
       if (!user) {
         const allowedDomains = Settings.oidc.allowedOIDCEmailDomains
         if (

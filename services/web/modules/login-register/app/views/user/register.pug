@@ -48,6 +48,31 @@ block content
 										| #{translate('reset_password_link')}
 								+customFormMessageNewStyle('password-compromised')
 									| !{translate('password_compromised_try_again_or_use_known_device_or_reset', {}, [{name: 'a', attrs: {href: 'https://haveibeenpwned.com/passwords', rel: 'noopener noreferrer', target: '_blank'}}, {name: 'a', attrs: {href: '/user/password/reset', target: '_blank'}}])}.
+								-
+									const givenName = {
+										id: 'firstNameField',
+										name: 'first_name',
+										autocomplete: 'given-name',
+									}
+									const familyName = {
+										id: 'lastNameField',
+										name: 'last_name',
+										autocomplete: 'family-name',
+									}
+									const nameFields = familyNameFirst ? [familyName, givenName] : [givenName, familyName]
+								.row.gx-3.align-items-end
+									each field, index in nameFields
+										.col-6.form-group.form-group-ds
+											label(for=field.id) #{translate(field.name)}
+											input.form-control.form-control-ds.form-control-lg(
+												id=field.id
+												autofocus=index === 0
+												type='text'
+												name=field.name
+												autocomplete=field.autocomplete
+												maxlength=maxNameLength
+												required=requireName
+											)
 								.form-group.form-group-ds
 									label(for='emailField') #{translate("email")}
 									input.form-control.form-control-ds.form-control-lg(
@@ -56,34 +81,8 @@ block content
 										name='email',
 										placeholder=translate("email"),
 										required,
-										autocomplete="username",
-										autofocus
+										autocomplete="username"
 									)
-								if requireName
-									-
-										const givenName = {
-											id: 'registrationFirstName',
-											name: 'first_name',
-											autocomplete: 'given-name',
-										}
-										const familyName = {
-											id: 'registrationLastName',
-											name: 'last_name',
-											autocomplete: 'family-name',
-										}
-										const nameFields = familyNameFirst ? [familyName, givenName] : [givenName, familyName]
-									.row.gx-3.align-items-end
-										each field in nameFields
-											.col-6.form-group.form-group-ds
-												label(for=field.id) #{translate(field.name)}
-												input.form-control.form-control-ds.form-control-lg(
-													id=field.id
-													type='text'
-													name=field.name
-													autocomplete=field.autocomplete
-													maxlength=maxNameLength
-													required
-												)
 								if showPasswordField
 									.form-group.form-group-ds
 										label(for='passwordField') #{translate("password")}
