@@ -1,3 +1,18 @@
+# Ayakaleaf · Cube 版本
+
+Cube 在 Ayakaleaf Pro 上增加了 BibTeX 可视化编辑器，按界面语言调整姓名和日期显示，并统一了项目列表与账号页面的亮暗主题。开启公开注册时，可用 `OVERLEAF_REQUIRE_REGISTRATION_NAME=true` 要求用户填写姓和名。
+
+| 使用场景 | 选择分支 | 账号管理 |
+| --- | --- | --- |
+| 独立部署或维护现有站点 | [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/server-pro)（默认） | 使用站点原有登录与账号管理方式 |
+| 接入 Cube ID 的站点 | [cube-server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/cube-server-pro) | 支持内外网 OIDC 登录、管理员身份同步、浏览器单点退出和 Git 访问控制 |
+
+在集成分支启用 `CUBE_ENABLED=true` 时，需配置 `CUBE_STATUS_URL` 和 `CUBE_TOKEN`。已有独立账号由 IAM 超级管理员在 [Cube Portal](https://github.com/adm-cube-infra/Portal) 中关联，同邮箱不会自动合并。维护时先将通用更新合入 `server-pro`，再同步到 `cube-server-pro`。
+
+[部署工具](https://github.com/adm-cube-infra/Ayakaleaf-toolkit) · [TeX Live 沙箱镜像](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full) · [统一认证](https://github.com/adm-cube-infra/SSO)
+
+---
+
 <h1 align="center">
   <br>
   <a href="https://ayakaleaf-pro.ayaka.space"><picture><source media="(prefers-color-scheme: dark)" srcset="doc/logo-dark.png"><img src="doc/logo.png" alt="Ayakaleaf Pro" width="300"></picture></a>
