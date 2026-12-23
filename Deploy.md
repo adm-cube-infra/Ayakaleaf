@@ -4,6 +4,88 @@
 
 ## 从当前分支构建
 
+两种构建方式任选其一，产出相同名称的本地镜像。首次部署 6.3.4 可选方式一。
+
+### 方式一，使用固定的上游运行环境
+
+适用于当前 6.3.4 分支。重新编译当前 Git 提交的 Web 前端、模板和 Git Bridge，覆盖 Web、实时服务、CLSI 和初始化脚本。其余服务、系统依赖、生产 Yarn 依赖及 TeX 环境来自下方固定摘要的 amd64 上游镜像。修改了其他服务、生产依赖或上游版本时，改用方式二。
+
+构建机需要 Bash、Git、Python 3、C/C++ 工具链、Node.js 24.22.3 和 Yarn 4.18.0。Node.js 22 可能在预编译 Pug 时因 `index.ts` 中的 `import type` 报错。预留至少 8 GiB 可用内存。若通过 Corepack 安装 Yarn，执行 `corepack enable && corepack install --global yarn@4.18.0`。构建机可以是 ARM64，Docker 构建和 Maven 打包均在 amd64 的 M 执行。下面使用有 root 部署权限的 SSH 别名 M，按现场替换。先确认 M 可以从 GHCR 拉取镜像并访问 Maven Central，构建机可访问 Yarn 仓库。首次解析锁文件时即使已有包缓存也可能需要联网。
+
+```bash
+set -euo pipefail
+M_SSH=M
+work=$(mktemp -d)
+cd "$work"
+git clone --depth 1 --branch cube-server-pro https://github.com/adm-cube-infra/Ayakaleaf.git repo
+revision=$(git -C repo rev-parse HEAD)
+tree=$work/src
+mkdir "$tree"
+git -C repo archive HEAD | tar xf - -C "$tree"
+cd "$tree"
+export CYPRESS_INSTALL_BINARY=0 NODE_OPTIONS=--max-old-space-size=4850 YARN_ENABLE_IMMUTABLE_INSTALLS=false
+test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+test "$(yarn --version)" = 4.18.0
+(
+yarn install --mode=update-lockfile
+patch_dir=$(printf '%s\n' services/web/locales/locales_patches/v*/ | sort -V | tail -n1)
+cp "$patch_dir"*.json services/web/locales/
+for f in services/web/locales/locales_patches/added/*.json; do
+ lang=$(basename "$f")
+ [ "$lang" = added-translations.json ] && continue
+ python3 - "services/web/locales/$lang" "$f" >"$f.tmp" <<'PYMERGE'
+import json,sys
+def merge(a,b):
+ for key,v in b.items():
+  a[key]=merge(a[key],v) if isinstance(a.get(key),dict) and isinstance(v,dict) else v
+ return a
+json.dump(merge(*[json.load(open(k)) for k in sys.argv[1:]]),sys.stdout,ensure_ascii=False,indent=2)
+PYMERGE
+ mv "$f.tmp" "services/web/locales/$lang"
+done
+yarn install
+cd services/web
+yarn run precompile-pug
+yarn run extract-translations
+yarn run webpack:production
+)
+leaf=ghcr.io/ayaka-notes/overleaf-pro:6.3.4@sha256:83eb25c091b9ddd8f7a8bd8d60ee96163e294d9467626d1097ff7913637ea2a8
+bridge=ghcr.io/ayaka-notes/overleaf-pro/git-bridge:6.3.4@sha256:93763c62f26e6e58d57f225e3d52766af30136ca3df31c56c9682feed6a36bd7
+cat >"$tree/Dockerfile" <<EOF
+FROM $leaf
+COPY services/ /overleaf/services/
+COPY server-ce/init_scripts/100_history_v1_upload_size.sh /etc/my_init.d/
+RUN cd /overleaf/services/web && node app/src/infrastructure/Views.mjs && node --check cube.mjs
+LABEL org.opencontainers.image.revision=$revision
+EOF
+chmod 755 "$tree/server-ce/init_scripts/100_history_v1_upload_size.sh"
+chmod -R a+rX "$tree/services"
+remote=$(ssh "$M_SSH" 'mktemp -d /root/leaf-build.XXXXXXXX')
+[[ $remote =~ ^/root/leaf-build\.[a-zA-Z0-9]+$ ]]
+ssh "$M_SSH" "mkdir '$remote/web' '$remote/bridge'; docker pull '$leaf' && docker pull '$bridge'"
+tar --exclude='*.map' --exclude='.cache' --exclude='node_modules' --exclude='*/test' --exclude='*/tests' --exclude='*/.env' \
+  -czf - Dockerfile server-ce/init_scripts/100_history_v1_upload_size.sh services/{web,clsi,real-time} |
+  ssh "$M_SSH" "set -e; cd '$remote/web'; tar xzf -; docker build --no-cache -t local/leaf-cube:6.3.4 ."
+# 临时构建目录需包含 Maven 产物。仓库原有 .dockerignore 会排除 target。
+tar -C services/git-bridge --exclude=.dockerignore --exclude=target -czf - . |
+  ssh "$M_SSH" "set -e; cd '$remote/bridge'; tar xzf -; apt-get update; apt-get install -y --no-install-recommends maven openjdk-21-jdk-headless; mvn -B --no-transfer-progress package -DskipTests"
+ssh "$M_SSH" "set -e; cd '$remote/bridge'; cat >Dockerfile.cube; docker build --no-cache -t local/leaf-bridge:6.3.4 -f Dockerfile.cube ." <<EOF
+FROM $bridge
+COPY target/writelatex-git-bridge-1.0-SNAPSHOT-jar-with-dependencies.jar /git-bridge.jar
+COPY conf/envsubst_template.json /envsubst_template.json
+COPY start.sh server-pro-start.sh /
+LABEL org.opencontainers.image.revision=$revision
+EOF
+for name in leaf-cube leaf-bridge; do
+  test "$(ssh "$M_SSH" "docker inspect --type=image --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' local/$name:6.3.4")" = "$revision"
+done
+echo "构建提交 $revision，临时目录 $work 和 M 上的 $remote"
+```
+
+确认两个镜像的提交号后跳到“实例配置与状态接口”。临时目录仅用于构建，验收后可清理。
+
+### 方式二，完整构建基础环境与服务
+
 在干净的 amd64 构建机上使用 Docker Buildx、Git、jq 和 Bash。在运行 Toolkit 的主机上使用默认 docker 驱动的构建器，确保下一步能读取本地基础镜像。工作目录应为新克隆，下面的翻译准备步骤会修改构建副本。版本号与 Toolkit 的 `config/version` 保持一致。使用本地镜像，不需要运行 GitHub Actions 或推送镜像。
 
 ```bash
@@ -229,9 +311,9 @@ volumes:
 YAML
 docker compose config --quiet
 docker compose up -d mongo redis
-until docker compose exec -T mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null;do sleep 3;done
-docker compose exec -T mongo mongosh --quiet --eval 'if(!db.hello().setName) rs.initiate({_id:"overleaf",members:[{_id:0,host:"mongo:27017"}]})'
-until docker compose exec -T mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary?0:1)';do sleep 2;done
+until docker compose exec -T mongo mongosh </dev/null --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null;do sleep 3;done
+docker compose exec -T mongo mongosh </dev/null --quiet --eval 'if(!db.hello().setName) rs.initiate({_id:"overleaf",members:[{_id:0,host:"mongo:27017"}]})'
+until docker compose exec -T mongo mongosh </dev/null --quiet --eval 'quit(db.hello().isWritablePrimary?0:1)';do sleep 2;done
 
 subnet=$(docker network inspect ov_default --format '{{(index .IPAM.Config 0).Subnet}}')
 sed -i "/include .*edge\/logout.nginx;/a\ include /etc/nginx/ov-status.inc;" /etc/nginx/conf.d/internal.conf
