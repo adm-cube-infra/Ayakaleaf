@@ -1,6 +1,6 @@
 # Ayakaleaf · Cube 版本
 
-Cube 接入支持按实例轮换凭据。使用固定的业务域名，轮换不改变实例 ID。 详见[部署和维护指南](Deploy.md)。
+Cube 接入支持按实例轮换凭据。使用固定的业务域名，轮换不改变实例 ID。支持 Linux AMD64 和 ARM64，构建时可以指定目标平台。详见[部署和维护指南](Deploy.md)。
 
 Cube 在 Ayakaleaf Pro 上增加了 BibTeX 可视化编辑器，按界面语言调整姓名和日期显示，并统一了项目列表与账号页面的亮暗主题。开启公开注册时，可用 `OVERLEAF_REQUIRE_REGISTRATION_NAME=true` 要求用户填写姓和名。
 
@@ -9,7 +9,7 @@ Cube 在 Ayakaleaf Pro 上增加了 BibTeX 可视化编辑器，按界面语言�
 | 独立部署或维护现有站点 | [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/server-pro)（默认） | 使用站点原有登录与账号管理方式 |
 | 接入 Cube ID 的站点 | [cube-server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/cube-server-pro) | 支持内外网 OIDC 登录、管理员身份同步、浏览器单点退出和 Git 访问控制 |
 
-在集成分支启用 `CUBE_ENABLED=true` 时，需配置 `CUBE_STATUS_URL` 和 `CUBE_TOKEN`。已有独立账号由 IAM 超级管理员在 [Cube Portal](https://github.com/adm-cube-infra/Portal) 中关联，同邮箱不会自动合并。维护时先将通用更新合入 `server-pro`，再同步到 `cube-server-pro`。
+在集成分支启用 `CUBE_ENABLED=true` 时，需配置 `CUBE_STATUS_URL`、`CUBE_TOKEN`、`CUBE_INSTANCE_UUID` 和独立的 `CUBE_INSTANCE_KEY`。存量站点先阅读[旧库升级说明](Deploy.md#实例归属与旧版升级)。已有独立账号由 IAM 超级管理员在 [Cube Portal](https://github.com/adm-cube-infra/Portal) 中关联，同邮箱不会自动合并。维护时先将通用更新合入 `server-pro`，再同步到 `cube-server-pro`。
 
 ### 迁移已有论文站点
 

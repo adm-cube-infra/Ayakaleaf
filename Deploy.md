@@ -1,6 +1,6 @@
 # Ayakaleaf 接入 Cube ID
 
-使用 `cube-server-pro`。仅维护独立站点时阅读 [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/blob/server-pro/Deploy.md)。先完成门户与 SSO 安装。此处使用单台 M 上的 Docker Compose，Overleaf 和 Git Bridge 各有独立镜像，不依赖 AI 或 Usage。
+使用 `cube-server-pro`。仅维护独立站点时阅读 [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/blob/server-pro/Deploy.md)。先完成门户与 SSO 安装。以下支持管理机 M 同机部署或独立 Web 主机 W 部署。选择 W 时，将构建命令中的 M_SSH 指向 W，按 W 的 Docker 架构选择平台。Overleaf 和 Git Bridge 各有独立镜像，不依赖 AI 或 Usage。
 
 构建环境需要代理时，分别检查 Docker 守护进程和运行构建命令的客户端。若 `docker pull` 正常但 BuildKit 获取匿名令牌超时，请核对实际执行 `docker build` 或 `docker compose build` 的终端是否配置了 `HTTPS_PROXY`。通过 SSH 构建时也要检查远端环境。
 
@@ -8,17 +8,23 @@
 
 两种构建方式任选其一，产出相同名称的本地镜像。首次部署 6.3.4 可选方式一。
 
+默认按执行 Docker 构建的守护进程选择 Linux AMD64 或 ARM64。需要指定目标时，在构建终端执行 `export CUBE_PLATFORM=linux/arm64` 或 `export CUBE_PLATFORM=linux/amd64`。每次构建一个平台，重复使用相同标签将覆盖原镜像标签。切换前保留旧镜像并清除与目标不符的 `DOCKER_DEFAULT_PLATFORM`。
+
 ### 方式一，使用固定的上游运行环境
 
-适用于当前 6.3.4 分支。重新编译当前 Git 提交的 Web 前端、模板和 Git Bridge，覆盖 Web、实时服务、CLSI 和初始化脚本。其余服务、系统依赖、生产 Yarn 依赖及 TeX 环境来自下方固定摘要的 amd64 上游镜像。修改了其他服务、生产依赖或上游版本时，改用方式二。
+适用于当前 6.3.4 分支。重新编译当前 Git 提交的 Web 前端、模板和 Git Bridge，覆盖 Web、实时服务、CLSI 和初始化脚本。其余服务、系统依赖、生产 Yarn 依赖及 TeX 环境来自下方固定摘要的上游多架构镜像索引。修改了其他服务、生产依赖或上游版本时，改用方式二。
 
-构建机需要 Bash、Git、Python 3、C/C++ 工具链、Node.js 24.22.3 和 Yarn 4.18.0。Node.js 22 可能在预编译 Pug 时因 `index.ts` 中的 `import type` 报错。预留至少 8 GiB 可用内存。若通过 Corepack 安装 Yarn，执行 `corepack enable && corepack install --global yarn@4.18.0`。构建机可以是 ARM64，Docker 构建和 Maven 打包均在 amd64 的 M 执行。下面使用有 root 部署权限的 SSH 别名 M，按现场替换。先确认 M 可以从 GHCR 拉取镜像并访问 Maven Central，构建机可访问 Yarn 仓库。首次解析锁文件时即使已有包缓存也可能需要联网。
+构建机需要 Bash、Git、Python 3、C/C++ 工具链、Node.js 24.22.3 和 Yarn 4.18.0。Node.js 22 可能在预编译 Pug 时因 `index.ts` 中的 `import type` 报错。预留至少 8 GiB 可用内存。若通过 Corepack 安装 Yarn，执行 `corepack enable && corepack install --global yarn@4.18.0`。前端构建机可以与 M 架构不同。Docker 构建和 Maven 打包均在 M 执行，目标平台须与 M 相同。下面使用有 root 部署权限的 SSH 别名 M，按现场替换。先确认 M 可以从 GHCR 拉取镜像并访问 Maven Central，构建机可访问 Yarn 仓库。首次解析锁文件时即使已有包缓存也可能需要联网。
 
 冷构建会从 Git 打包 `fast-crc32c`。其 Yarn Classic 安装阶段会尝试编译仅用于开发的 `sse4_crc32`，可能触发 `YN0058`。下方单独准备这个依赖，临时 Yarn Classic 设置只对这一步生效。主项目正常执行安装脚本并按原锁文件校验所有包。CodeMirror 的 Git 依赖需要执行 prepare，不要对整个构建禁用安装脚本。
 
 ```bash
 set -euo pipefail
 M_SSH=M
+native=$(ssh "$M_SSH" "docker version --format '{{.Server.Os}}/{{.Server.Arch}}'")
+platform=${CUBE_PLATFORM:-$native}
+case "$platform" in linux/amd64|linux/arm64) ;; *) echo "不支持的平台 $platform" >&2; exit 1;; esac
+test "$platform" = "$native" || { echo "M 为 $native，与目标 $platform 不符" >&2; exit 1; }
 work=$(mktemp -d)
 cd "$work"
 git clone --depth 1 --branch cube-server-pro https://github.com/adm-cube-infra/Ayakaleaf.git repo
@@ -83,14 +89,14 @@ chmod 755 "$tree/server-ce/init_scripts/100_history_v1_upload_size.sh"
 chmod -R a+rX "$tree/services"
 remote=$(ssh "$M_SSH" 'mktemp -d /root/leaf-build.XXXXXXXX')
 [[ $remote =~ ^/root/leaf-build\.[a-zA-Z0-9]+$ ]]
-ssh "$M_SSH" "mkdir '$remote/web' '$remote/bridge'; docker pull '$leaf' && docker pull '$bridge'"
+ssh "$M_SSH" "mkdir '$remote/web' '$remote/bridge'; docker pull --platform '$platform' '$leaf' && docker pull --platform '$platform' '$bridge'"
 tar --exclude='*.map' --exclude='.cache' --exclude='node_modules' --exclude='*/test' --exclude='*/tests' --exclude='*/.env' \
   -czf - Dockerfile server-ce/init_scripts/100_history_v1_upload_size.sh services/{web,clsi,real-time} |
-  ssh "$M_SSH" "set -e; cd '$remote/web'; tar xzf -; docker build --no-cache -t local/leaf-cube:6.3.4 ."
+  ssh "$M_SSH" "set -e; cd '$remote/web'; tar xzf -; docker build --platform '$platform' --no-cache -t local/leaf-cube:6.3.4 ."
 # 临时构建目录需包含 Maven 产物。仓库原有 .dockerignore 会排除 target。
 tar -C services/git-bridge --exclude=.dockerignore --exclude=target -czf - . |
   ssh "$M_SSH" "set -e; cd '$remote/bridge'; tar xzf -; apt-get update; apt-get install -y --no-install-recommends maven openjdk-21-jdk-headless; mvn -B --no-transfer-progress package -DskipTests"
-ssh "$M_SSH" "set -e; cd '$remote/bridge'; cat >Dockerfile.cube; docker build --no-cache -t local/leaf-bridge:6.3.4 -f Dockerfile.cube ." <<EOF
+ssh "$M_SSH" "set -e; cd '$remote/bridge'; cat >Dockerfile.cube; docker build --platform '$platform' --no-cache -t local/leaf-bridge:6.3.4 -f Dockerfile.cube ." <<EOF
 FROM $bridge
 COPY target/writelatex-git-bridge-1.0-SNAPSHOT-jar-with-dependencies.jar /git-bridge.jar
 COPY conf/envsubst_template.json /envsubst_template.json
@@ -98,6 +104,7 @@ COPY start.sh server-pro-start.sh /
 LABEL org.opencontainers.image.revision=$revision
 EOF
 for name in leaf-cube leaf-bridge; do
+  test "$(ssh "$M_SSH" "docker inspect --type=image --format '{{.Os}}/{{.Architecture}}' local/$name:6.3.4")" = "$platform"
   test "$(ssh "$M_SSH" "docker inspect --type=image --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' local/$name:6.3.4")" = "$revision"
 done
 echo "构建提交 $revision，临时目录 $work 和 M 上的 $remote"
@@ -107,13 +114,15 @@ echo "构建提交 $revision，临时目录 $work 和 M 上的 $remote"
 
 ### 方式二，完整构建基础环境与服务
 
-在干净的 amd64 构建机上使用 Docker Buildx、Git、jq 和 Bash。在运行 Toolkit 的主机上使用默认 docker 驱动的构建器，确保下一步能读取本地基础镜像。工作目录应为新克隆，下面的翻译准备步骤会修改构建副本。版本号与 Toolkit 的 `config/version` 保持一致。使用本地镜像，不需要运行 GitHub Actions 或推送镜像。
+在干净的 AMD64 或 ARM64 构建机上使用 Docker Buildx、Git、jq 和 Bash。跨架构构建需要能执行目标架构指令的构建器或模拟器。在运行 Toolkit 的主机上使用默认 docker 驱动的构建器，确保下一步能读取本地基础镜像。工作目录应为新克隆，下面的翻译准备步骤会修改构建副本。版本号与 Toolkit 的 `config/version` 保持一致。使用本地镜像，不需要运行 GitHub Actions 或推送镜像。
 
 ```bash
 set -euo pipefail
 git clone --branch cube-server-pro --single-branch https://github.com/adm-cube-infra/Ayakaleaf.git ayakaleaf-build
 cd ayakaleaf-build
 git rev-parse HEAD
+platform=${CUBE_PLATFORM:-$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')}
+case "$platform" in linux/amd64|linux/arm64) ;; *) echo "不支持的平台 $platform" >&2; exit 1;; esac
 (
 
 docker run --rm -v "$(pwd)":/workspace -w /workspace node:24.18.1 sh -c "corepack enable && yarn install --mode=update-lockfile"
@@ -137,17 +146,25 @@ cd ./server-ce/
 cp .dockerignore ../
 )
 
-docker buildx build --platform linux/amd64 --load -t local/leaf-base:6.3.4 -f server-ce/Dockerfile-base .
-docker buildx build --platform linux/amd64 --load --build-arg OVERLEAF_BASE_TAG=local/leaf-base:6.3.4 -t local/leaf-cube:6.3.4 -f server-ce/Dockerfile .
-docker buildx build --platform linux/amd64 --load -t local/leaf-bridge:6.3.4 -f services/git-bridge/Dockerfile services/git-bridge
-docker image inspect local/leaf-cube:6.3.4 local/leaf-bridge:6.3.4 --format '{{.Id}}'
+docker buildx build --platform "$platform" --load -t local/leaf-base:6.3.4 -f server-ce/Dockerfile-base .
+docker buildx build --platform "$platform" --load --build-arg OVERLEAF_BASE_TAG=local/leaf-base:6.3.4 -t local/leaf-cube:6.3.4 -f server-ce/Dockerfile .
+docker buildx build --platform "$platform" --load -t local/leaf-bridge:6.3.4 -f services/git-bridge/Dockerfile services/git-bridge
+for name in leaf-base leaf-cube leaf-bridge; do
+  test "$(docker image inspect "local/$name:6.3.4" --format '{{.Os}}/{{.Architecture}}')" = "$platform"
+done
 ```
 
 若构建与部署不在同机，在构建机执行 `docker save local/leaf-cube:6.3.4 local/leaf-bridge:6.3.4 | gzip >leaf-images.tar.gz`，核对校验和后在目标机执行 `docker load -i leaf-images.tar.gz`。更新时记录旧镜像 ID，保留可回滚标签。不要把配置和数据库放入构建上下文。
 
 ## 实例配置与状态接口
 
-在门户 **应用管理** 登记独立内网 HTTPS 地址，需要外网时同时填写公网地址。保存后打开 **接入配置**，将整份 JSON 通过受保护渠道保存到 `/root/lab/ov/access.json`，权限 0600。目录用 `install -d -m700 /root/lab/ov` 创建。以下命令在已完成 [Portal 安装](https://github.com/adm-cube-infra/Portal/blob/main/Deploy.md) 的 M 上运行。每个实例使用独立目录、域名、端口、凭据和数据卷。不要把密钥写进仓库。
+在门户 **应用管理** 登记独立内网 HTTPS 地址，需要外网时同时填写公网地址。保存后打开 **接入配置**，将整份 JSON 通过受保护渠道保存到 `/root/lab/ov/access.json`，权限 0600。目录用 `install -d -m700 /root/lab/ov` 创建。完成 [Portal 安装](https://github.com/adm-cube-infra/Portal/blob/main/Deploy.md) 后，以下命令在实际运行 Overleaf 的主机上以 root 连续执行。每个实例使用独立目录、域名、端口、凭据和数据卷。不要把密钥写进仓库。
+
+**同机部署**使用 M 的 `site` 和原有管理网关，不设置 `WEB_IP`。**异机部署**在 W 准备 Portal 的 edge 目录、站点反向代理模板与 app-proxy、Docker Compose v2、Nginx、OpenSSH 和 Python 3。把以下文件放在 W 的 `/root/lab`，限制为 root 可读。
+
+- `site` 导出与 M 相同的 `M`、`MGMT`、`ID`、`IN`、`OUT`、`SUFFIX`，另设 `WEB_IP` 为 W 的内网 IPv4。保持管理域名解析到 M、业务域名解析到 W。M 的管理接口需放行 W 的实际来源。
+- W 本机的 `web.crt` 和 `web.key` 用于业务域名；由 M 提供的公开 `ca.crt` 和 `web.pub` 用于异机信任分发。不要把 M 的私钥、完整配置或凭据复制到 W。按 Portal 手册完成管理端 web_trust 登记。
+- W 的状态服务只绑定业务内网地址的 TCP 9449，只允许该站点的 Docker IPv4 子网。防火墙也只放行对应网桥。每个其他实例需另选端口、项目名、接收端路径与配置文件，不能把状态入口加入外部代理。
 
 ```bash
 APP=ov PORT=9445
@@ -161,7 +178,7 @@ mkdir -p "$APP"
 export APP PORT
 python3 - <<'PY'
 from pathlib import Path
-import json,os,re
+import json,os,re,secrets,uuid
 p=Path(os.environ["APP"])
 d=json.loads((p/"access.json").read_text())
 r=d["receiver"]
@@ -170,12 +187,36 @@ assert r["site"]==d["client_id"] and re.fullmatch(kind+"[a-f0-9]{20}",r["site"])
 assert re.fullmatch("[a-z0-9.-]+",d["CUBE_INTERNAL_HOST"])
 r["port"]=int(os.environ["PORT"])
 assert re.fullmatch("[a-f0-9]{64}",d["binding_token"])
+uid=uuid.UUID(d["instance"])
+if uid.int in (0,2**128-1) or str(uid)!=d["instance"]:
+    raise ValueError("无效的实例 UUID")
+identity=p/"instance_uuid"
+secret=p/"instance_key"
+if identity.exists() or secret.exists():
+    if identity.read_text().strip()!=str(uid) or not re.fullmatch("[a-f0-9]{64}",secret.read_text().strip()):
+        raise ValueError("请核对实例目录和原始凭据")
+else:
+    if (p/"site").exists():
+        raise ValueError("已有站点先执行旧版升级，勿重新生成实例密钥")
+    with identity.open("x") as f: f.write(str(uid))
+    with secret.open("x") as f: f.write(secrets.token_hex(32))
 (p/"binding").write_text(d["client_id"]+" "+d["binding_token"])
 for name,value in {"receiver.json":json.dumps(r),"oidc":d["client_secret"],"slo":r["clients"][kind],"site":r["site"],"host":d["CUBE_INTERNAL_HOST"]}.items():
     (p/name).write_text(value)
 PY
 export SITE=$(cat "$APP/site") HOST=$(cat "$APP/host")
-bash edge/install-receiver "$APP/receiver.json" tls.crt tls.key
+export OV_WEB_IP="${WEB_IP:-$M}" OV_CA=/etc/ssl/certs/ca-certificates.crt
+if [[ $OV_WEB_IP == "$M" ]]; then
+  bash edge/install-receiver "$APP/receiver.json" tls.crt tls.key
+  export OV_STATUS_URL="https://$M"
+else
+  python3 -c 'import os,ipaddress;ipaddress.IPv4Address(os.environ["OV_WEB_IP"])'
+  getent ahostsv4 "$MGMT" | awk -v ip="$M" '$1==ip{ok=1}END{exit !ok}'
+  openssl x509 -in web.crt -noout -checkhost "$HOST" | grep -F 'does match'
+  bash edge/install-receiver "$APP/receiver.json" web.crt web.key
+  bash edge/install-web-trust "$SITE" ov-sharelatex-1 ca.crt web.pub "$ID"
+  export OV_CA="/etc/cube-edge/$SITE/trust.pem" OV_STATUS_URL="https://$HOST:9449"
+fi
 systemctl is-active "cube-edge-$SITE"
 sed "s/9444/$PORT/g" edge/module.nginx >"/etc/nginx/$APP-module.inc"
 cat >>"/etc/nginx/$APP-module.inc" <<NGINX
@@ -214,7 +255,8 @@ cfg=dict(
     OVERLEAF_OIDC_LOGOUT_URL=d['issuer']+'end-session/',
     OVERLEAF_OIDC_TOKEN_URL=base+'token/',OVERLEAF_OIDC_USER_INFO_URL=base+'userinfo/',
     OVERLEAF_OIDC_CLIENT_ID=d['client_id'],OVERLEAF_OIDC_CLIENT_SECRET=d['client_secret'],
-    CUBE_STATUS_URL='https://'+os.environ['M'],CUBE_TOKEN=d['receiver']['clients']['overleaf'],
+    CUBE_STATUS_URL=os.environ['OV_STATUS_URL'],CUBE_TOKEN=d['receiver']['clients']['overleaf'],
+    CUBE_INSTANCE_UUID=d['instance'],CUBE_INSTANCE_KEY=Path('instance_key').read_text().strip(),
     CUBE_ENABLED='true',CUBE_PROVIDER_ID='oidc',CUBE_TLS_SPKI_SHA256='',
     CUBE_TIMEOUT_MS=5000,CUBE_SYNC_MS=30000,CUBE_RECHECK_MS=10000,
     OVERLEAF_INVITE_TOKEN_SECRET=secrets.token_hex(32),OVERLEAF_SESSION_SECRET=secrets.token_hex(32),
@@ -278,7 +320,7 @@ chmod 600 /etc/nginx/ov-status.inc
 
 ```bash
 cd /root/lab/ov
-printf 'ID=%s\nM=%s\nCOMPOSE_PROJECT_NAME=ov\n' "$ID" "$M" >.env
+printf 'ID=%s\nM=%s\nOV_HOST=%s\nOV_WEB_IP=%s\nOV_CA=%s\nCOMPOSE_PROJECT_NAME=ov\n' "$ID" "$M" "$HOST" "$OV_WEB_IP" "$OV_CA" >.env
 cat >compose.yaml <<'YAML'
 services:
   bindings:
@@ -288,6 +330,8 @@ services:
     read_only: true
     volumes:
       - ./binding:/run/binding:ro
+      - ./instance_uuid:/run/instance_uuid:ro
+      - ./instance_key:/run/instance_key:ro
   mongo:
     image: mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
     command:
@@ -314,7 +358,7 @@ services:
     - 127.0.0.1:8081:80
     volumes:
     - data:/var/lib/overleaf
-    - /etc/ssl/certs/ca-certificates.crt:/cube.crt:ro
+    - ${OV_CA}:/cube.crt:ro
     env_file:
     - variables.env
     environment:
@@ -327,6 +371,7 @@ services:
       NODE_EXTRA_CA_CERTS: /cube.crt
     extra_hosts:
     - ${ID}:${M}
+    - ${OV_HOST}:${OV_WEB_IP}
   git-bridge:
     image: local/leaf-bridge:6.3.4
     pull_policy: never
@@ -350,6 +395,9 @@ volumes:
   gitdata: {}
 
 YAML
+for name in leaf-cube leaf-bridge; do
+  test "$(docker image inspect "local/$name:6.3.4" --format '{{.Os}}/{{.Architecture}}')" = "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+done
 docker compose config --quiet
 docker compose up -d mongo redis
 until docker compose exec -T mongo mongosh </dev/null --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null;do sleep 3;done
@@ -357,21 +405,92 @@ docker compose exec -T mongo mongosh </dev/null --quiet --eval 'if(!db.hello().s
 until docker compose exec -T mongo mongosh </dev/null --quiet --eval 'quit(db.hello().isWritablePrimary?0:1)';do sleep 2;done
 
 subnet=$(docker network inspect ov_default --format '{{(index .IPAM.Config 0).Subnet}}')
-sed -i "/include .*edge\/logout.nginx;/a\ include /etc/nginx/ov-status.inc;" /etc/nginx/conf.d/internal.conf
-sed -i "0,/allow $M; deny all;/s|allow $M; deny all;|allow $M; allow $subnet; deny all;|" /etc/nginx/conf.d/internal.conf
+if [[ $OV_WEB_IP == "$M" ]]; then
+  if ! grep -Fq 'include /etc/nginx/ov-status.inc;' /etc/nginx/conf.d/internal.conf; then
+    sed -i "/include .*edge\/logout.nginx;/a\ include /etc/nginx/ov-status.inc;" /etc/nginx/conf.d/internal.conf
+    sed -i "0,/allow $M; deny all;/s|allow $M; deny all;|allow $M; allow $subnet; deny all;|" /etc/nginx/conf.d/internal.conf
+  fi
+else
+  python3 -c 'import sys,ipaddress;ipaddress.IPv4Network(sys.argv[1])' "$subnet"
+  cat >/etc/nginx/conf.d/ov-adapter.conf <<NGINX
+geo \$cube_ov_source {
+    default 0;
+    $subnet 1;
+}
+server {
+    listen $OV_WEB_IP:9449 ssl;
+    server_name $HOST;
+    ssl_certificate /root/lab/web.crt;
+    ssl_certificate_key /root/lab/web.key;
+    access_log off;
+    if (\$cube_ov_source = 0) { return 403; }
+    if (\$ssl_server_name != $HOST) { return 421; }
+    if (\$host != $HOST) { return 421; }
+    include /etc/nginx/ov-status.inc;
+    location / { return 404; }
+}
+NGINX
+fi
 nginx -t && systemctl reload nginx
-docker compose up -d --pull never
+docker compose up -d --pull never sharelatex git-bridge
+curl -fsS --retry 60 --retry-all-errors --retry-delay 3 --max-time 5 \
+  http://127.0.0.1:8081/status -o /dev/null || exit 1
+docker compose up -d --pull never bindings
 docker compose ps
 ```
 
 上段从 `subnet=$(...)` 开始的命令把本实例容器网段加入管理 IP 虚拟主机，并装载状态接口。其他部署方式需要替换实际网络名。多实例使用不同的状态服务 HTTPS 地址、令牌和独立的 Nginx 虚拟主机，不要把第二份同路径的状态规则加进同一个 server。异机时将状态接口放在 Overleaf 所在主机的内网 HTTPS 虚拟主机，调整 `CUBE_STATUS_URL` 和证书，接收端回调仍指向管理机。
 
+异机部署时，先在 W 本机运行 `curl -sS --resolve "$HOST:9449:$OV_WEB_IP" -o /dev/null -w '%{http_code}\n' "https://$HOST:9449/"`。来源不属于应用网段，应返回 403。确认 `docker compose exec -T sharelatex getent hosts "$HOST"` 解析到 W。删除、重建 Docker 网桥后先核对 ov_default 的新子网，重新生成状态入口的来源规则，再复验。只更换证书时也要用新证书重新执行 install-receiver，接收端保存独立副本。
+
 门户中启用应用并授权。访问 `/oidc/login`，核对跳转到项目页，创建项目并保存，生成 Git Token。使用 `git ls-remote https://git@站点域名/git/项目ID HEAD`，按提示输入令牌。检查撤权、退出、管理员来源与独立账号。遇到 502 先看 `docker compose logs --tail=100 sharelatex git-bridge`，核对 Git Bridge 路径、MongoDB 主节点和证书。升级前备份 Mongo、data、gitdata、variables.env 及原镜像；用 `docker compose stop` 停站，保留卷。沙箱编译另见 [TeX Live](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full/blob/main/Deploy.md)。
 
 
+## 实例归属与旧版升级
+
+在 IAM 登记时可以指定完整 UUID 或由管理端分配。新站点使用接入 JSON 的 `instance` 和独立生成的 32 字节随机密钥。首次启动只会自动登记空库。MongoDB 的 `CUBE_INSTANCE` 集合保存 UUID 和密钥证明。服务和身份关联端校验数据库归属，UUID、密钥或关联请求的实例不匹配时拒绝访问。接入凭据轮换不更换实例密钥。
+
+恢复原站点时，需同时恢复数据库、原配置、`instance_uuid` 和 `instance_key`，将密钥和数据库备份分开保管。不要重新生成密钥或修改数据库归属记录。删除后重新登记的站点须使用新目录和空库。
+
+**仅限已核实归属且没有实例标记的旧库**。先在 IAM 进入维护，备份数据库、站点数据、配置、原镜像和密钥。根据原 IAM 接入记录、站点标识、数据库备份及实际卷核对归属，来源不明时停止。部署同版 Portal 和身份关联镜像，按本文 Compose 示例补齐 `instance_uuid`、`instance_key` 的只读挂载并选择新镜像。以下命令仅适合本文目录与未改动的旧配置格式。请勿将一次性接管变量长期写入配置。仅在确认旧站点的原始接入文件、密钥和配置都在手时执行，严禁将接管流程用于已移除的实例。
+
+```bash
+set -euo pipefail
+cd /root/lab/ov
+umask 077
+docker compose stop bindings sharelatex
+python3 - <<'PYINSTANCE'
+from pathlib import Path
+import json,secrets,uuid
+d=json.loads(Path("access.json").read_text())
+uid=uuid.UUID(d["instance"])
+assert uid.int not in (0,2**128-1) and str(uid)==d["instance"]
+assert d["client_id"]==Path("site").read_text().strip()
+assert Path("binding").read_text().split()==[d["client_id"],d["binding_token"]]
+key=secrets.token_hex(32)
+assert not Path("instance_uuid").exists() and not Path("instance_key").exists()
+with Path("instance_uuid").open("x") as f: f.write(str(uid))
+with Path("instance_key").open("x") as f: f.write(key)
+cfg=Path("variables.env")
+env=cfg.read_text()
+assert "OVERLEAF_OIDC_CLIENT_ID="+d["client_id"] in env.splitlines()
+assert "CUBE_INSTANCE_UUID=" not in env and "CUBE_INSTANCE_KEY=" not in env
+cfg.write_text(env.rstrip("\n")+"\nCUBE_INSTANCE_UUID="+str(uid)+"\nCUBE_INSTANCE_KEY="+key+"\n")
+PYINSTANCE
+chmod 600 instance_key instance_uuid
+printf 'services:\n  sharelatex:\n    environment:\n      CUBE_ADOPT_INSTANCE_UUID: "%s"\n' "$(cat instance_uuid)" >adopt.yaml
+docker compose -f compose.yaml -f adopt.yaml up -d --no-deps --pull never sharelatex
+curl -fsS --retry 60 --retry-all-errors --retry-delay 3 --max-time 5 http://127.0.0.1:8081/status -o /dev/null
+docker compose up -d --force-recreate --no-deps --pull never sharelatex
+curl -fsS --retry 60 --retry-all-errors --retry-delay 3 --max-time 5 http://127.0.0.1:8081/status -o /dev/null
+docker compose up -d --force-recreate --no-deps --pull never bindings
+```
+
+重新启用前确认健康检查、IAM 接入配置与应用数据一致，并保存新生成的凭据。失败时保留维护状态，核对日志和数据卷，必要时用旧镜像与配套备份整体回滚。
+
 ## 存量身份关联
 
-使用同版 Portal 的 `edge/binding-site`，在业务站点构建一个独立关联服务。只将本站 `binding` 挂入容器，权限 0600。每个站点分配不同回环端口，并同时调整 Compose 与内网 nginx。异机时 `allow` 填写管理端实际源地址。外网虚拟主机不得包含 `-module.inc`。在应用就绪后启用，门户先核对接收端与关联端的实例和凭据。升级时重新导出接入配置，先备份数据再重建容器。使用默认 oidc 提供方、同一网络内的 mongo 和 redis 以及支持事务的 Mongo 副本集。使用 Toolkit 时也须将关联服务接到对应实例网络。
+使用同版 Portal 的 `edge/binding-site`，在业务站点构建一个独立关联服务。将本站 `binding`、`instance_uuid`、`instance_key` 按上文只读挂入容器，文件权限 0600。每个站点分配不同回环端口，并同时调整 Compose 与内网 nginx。异机时 `allow` 填写管理端实际源地址。外网虚拟主机不得包含 `-module.inc`。在应用就绪后启用，门户先核对接收端与关联端的实例和凭据。升级时重新导出接入配置，先备份数据再重建容器。使用默认 oidc 提供方、同一网络内的 mongo 和 redis 以及支持事务的 Mongo 副本集。使用 Toolkit 时也须将关联服务接到对应实例网络。
 
 使用隔离账号验证关联、冻结和恢复。核对原数据仍在、旧密码和旧令牌失效。收到超时提示时先查门户审计。若恢复密码回包丢失，按独立账号重置流程重新设置，审计不会保存明文。
 

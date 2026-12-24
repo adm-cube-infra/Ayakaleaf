@@ -1,4 +1,5 @@
 import mongodb from 'mongodb-legacy'
+import { verifyCubeInstance } from '../../../cube-instance.mjs'
 import {
   connectionPromise,
   db,
@@ -46,6 +47,9 @@ async function main() {
     console.error('Cannot connect to mongodb')
     throw err
   }
+
+  // Runs before server-ce migrations and before the application services start.
+  await verifyCubeInstance(mongoClient.db())
 
   try {
     await checkMongoVersion(mongoClient)

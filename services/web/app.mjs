@@ -2,6 +2,7 @@
 import { metricsModuleImportStartTime } from '@overleaf/metrics/initialize.js'
 
 import { startSync } from './cube-sync.mjs'
+import { verifyCubeInstance } from './cube-instance.mjs'
 import Modules from './app/src/infrastructure/Modules.mjs'
 import metrics from '@overleaf/metrics'
 import Settings from '@overleaf/settings'
@@ -77,11 +78,12 @@ process.on('SIGTERM', function (signal) {
 
 const beforeWaitForMongoAndGlobalBlobs = performance.now()
 try {
-  await Promise.all([
+  const [client] = await Promise.all([
     mongodb.connectionPromise,
     mongoose.connectionPromise,
     HistoryManager.loadGlobalBlobsPromise,
   ])
+  await verifyCubeInstance(client.db())
 } catch (err) {
   logger.fatal({ err }, 'Cannot connect to mongo. Exiting.')
   process.exit(1)
