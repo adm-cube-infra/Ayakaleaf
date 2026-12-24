@@ -1,6 +1,6 @@
 # Ayakaleaf · Cube 版本
 
-Cube 接入支持按实例轮换凭据。变更业务入口时可保留实例 ID、已有账号和授权。 详见[部署和维护指南](Deploy.md)。
+Cube 接入支持按实例轮换凭据。使用固定的业务域名，轮换不改变实例 ID。 详见[部署和维护指南](Deploy.md)。
 
 Cube 在 Ayakaleaf Pro 上增加了 BibTeX 可视化编辑器，按界面语言调整姓名和日期显示，并统一了项目列表与账号页面的亮暗主题。开启公开注册时，可用 `OVERLEAF_REQUIRE_REGISTRATION_NAME=true` 要求用户填写姓和名。
 
