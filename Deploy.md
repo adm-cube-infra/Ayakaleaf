@@ -385,3 +385,5 @@ docker compose ps
 4. 启用并等待生效，用新浏览器会话从门户访问服务，检查已有业务数据及统一退出。
 
 使用非默认内部状态配置路径时，执行 install-receiver 前设置 CUBE_STATUS_PATH，指向此站点独占的状态配置文件。轮换重载 Nginx 并重建 sharelatex 和 bindings，保留 MongoDB、Redis、项目卷和 Git Bridge。
+
+轮换时使用维护状态。同步部署同版 Portal 的策略投影与接收端。接收端返回 423 表示维护中，业务请求被拒绝，站点不会因此删除用户的 Git Token。撤销使用权或禁用用户会清理 Git Token。恢复后，若发现有尚未处理的撤权记录，需清理完成才能访问。字段 CUBE_CLEANED_THROUGH 保存最近一次已完成清理的撤权时间。

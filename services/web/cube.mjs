@@ -97,19 +97,30 @@ function request(path, deadline, sessionHeaders) {
   })
 }
 
-export async function status(sub, external = false, revision) {
-  if (!sub) return 403
+export async function policy(sub, external = false, revision) {
+  if (!sub) return { code: 403, cutoff: 0 }
   try {
     const res = await request((external ? '/overleaf/external/' : '/overleaf/') + sub, timeout)
-    if (revision && res.headers['x-cube-revision'] !== revision) return 503
-    // A gateway error (including its own 403) is never a policy decision.
-    if (res.headers['x-cube-policy'] === String(res.statusCode)) return res.statusCode
+    const code = res.statusCode
+    // Older receivers did not send a cutoff. A malformed cutoff is not equivalent to zero.
+    const raw = res.headers['x-cube-revoked-through'] ?? '0'
+    const cutoff = Number(raw)
+    if ((!revision || res.headers['x-cube-revision'] === revision) &&
+        res.headers['x-cube-policy'] === String(code) &&
+        /^(0|[1-9][0-9]*)$/.test(raw) && Number.isSafeInteger(cutoff)) {
+      return { code, cutoff }
+    }
   } catch {
     // Fail closed without writing a permanent suspension.
   }
-  return 503
+  return { code: 503, cutoff: 0 }
 }
 
+export async function status(sub, external, revision) {
+  return (await policy(sub, external, revision)).code
+}
+
+const maintenanceSessions = new WeakSet()
 const expiredSessions = new WeakSet()
 
 // Only inspect the token saved server-side by passport after OIDC login.
@@ -132,24 +143,28 @@ export async function cubeAllowed(id, sessionUser = null, admin = false, binding
   try {
     const user = await client.db('sharelatex').collection('users').findOne(
       {_id: new mongodb.ObjectId(String(id))},
-      {projection: {thirdPartyIdentifiers: 1, suspended: 1, isAdmin: 1, CUBE_ADMIN: 1, CUBE_SUSPENDED: 1, CUBE_FROZEN: 1}})
+      {projection: {thirdPartyIdentifiers: 1, suspended: 1, isAdmin: 1, CUBE_ADMIN: 1, CUBE_SUSPENDED: 1, CUBE_FROZEN: 1,
+        CUBE_CLEANUP_PENDING: 1, CUBE_CLEANED_THROUGH: 1}})
     if (!user || user.suspended || user.CUBE_FROZEN) return false
     const sub = subject(user)
     // A session issued before a change of ownership must not cross it.
     if (session && (session.externalAuth === 'oidc') !== (sub !== null)) return false
     if (sub === null) return !admin || Boolean(user.isAdmin)
-    if (!sub || bindingChange || user.CUBE_SUSPENDED) return false
+    if (!sub || bindingChange || user.CUBE_SUSPENDED || user.CUBE_CLEANUP_PENDING) return false
     if (session?.externalAuth === 'oidc' && !await cubeSession(session, 'check', sub)) return false
-    const code = await status(sub, external)
+    const { code, cutoff } = await policy(sub, external)
+    if (code === 423 && session) maintenanceSessions.add(session)
+    if (![200, 201].includes(code) || cutoff > (user.CUBE_CLEANED_THROUGH ?? 0)) return false
     // First OIDC login can follow the policy callback that predated this user.
     // Only mirror authoritative decisions for the same, unchanged binding.
-    if (sessionUser && (code === 200 || code === 201) && user.CUBE_ADMIN !== (code === 201)) {
+    if (sessionUser && user.CUBE_ADMIN !== (code === 201)) {
       const result = await client.db('sharelatex').collection('users').updateOne(
         {
           _id: user._id,
           thirdPartyIdentifiers: user.thirdPartyIdentifiers,
           CUBE_ADMIN: user.CUBE_ADMIN ?? null,
           CUBE_SUSPENDED: { $ne: true },
+          CUBE_CLEANUP_PENDING: { $ne: true },
           CUBE_FROZEN: { $ne: true },
         },
         { $set: { CUBE_ADMIN: code === 201 } }
@@ -159,7 +174,7 @@ export async function cubeAllowed(id, sessionUser = null, admin = false, binding
         const current = await client.db('sharelatex').collection('users').findOne(
           { _id: user._id, thirdPartyIdentifiers: user.thirdPartyIdentifiers,
             CUBE_ADMIN: code === 201, CUBE_SUSPENDED: { $ne: true },
-            CUBE_FROZEN: { $ne: true }, suspended: { $ne: true } },
+            CUBE_CLEANUP_PENDING: { $ne: true }, CUBE_FROZEN: { $ne: true }, suspended: { $ne: true } },
           { projection: { _id: 1 } }
         )
         if (!current) return false
@@ -180,6 +195,6 @@ export function denyCube(req, res) {
       req.get('Sec-Fetch-Mode') === 'navigate' && req.accepts('html')) {
     return req.session.destroy(() => res.redirect('/login'))
   }
-  if (req.session) req.session.destroy(() => {})
+  if (req.session && !maintenanceSessions.has(req.session)) req.session.destroy(() => {})
   return res.status(403).send('Cube ID access denied or temporarily unavailable')
 }

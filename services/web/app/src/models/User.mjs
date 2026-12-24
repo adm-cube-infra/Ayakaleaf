@@ -250,6 +250,7 @@ export const UserSchema = new Schema(
     CUBE_ADMIN: { type: Boolean },
     CUBE_SUSPENDED: { type: Boolean },
     CUBE_CLEANUP_PENDING: { type: Boolean },
+    CUBE_CLEANED_THROUGH: { type: Number },
     dsMobileApp: {
       subscribed: { type: Boolean },
     },
