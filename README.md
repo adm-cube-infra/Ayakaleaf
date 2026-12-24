@@ -9,6 +9,12 @@ Cube 在 Ayakaleaf Pro 上增加了 BibTeX 可视化编辑器，按界面语言�
 
 在集成分支启用 `CUBE_ENABLED=true` 时，需配置 `CUBE_STATUS_URL` 和 `CUBE_TOKEN`。已有独立账号由 IAM 超级管理员在 [Cube Portal](https://github.com/adm-cube-infra/Portal) 中关联，同邮箱不会自动合并。维护时先将通用更新合入 `server-pro`，再同步到 `cube-server-pro`。
 
+### 迁移已有论文站点
+
+按 [Cube 集成部署指南](Deploy.md) 分别构建 Web 和 Git Bridge，部署本站的策略接收端和账号关联服务。每个站点单独领取凭据。迁移前先确认原账号和项目归属。
+
+关联或解除时保留原用户 ID、项目及协作关系，清理旧会话和 OAuth、Git 令牌。重新关联后打开原项目确认内容，重新生成 Git Token，并用 `git ls-remote` 验证新令牌可用、旧令牌已失效。
+
 [部署工具](https://github.com/adm-cube-infra/Ayakaleaf-toolkit) · [TeX Live 沙箱镜像](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full) · [统一认证](https://github.com/adm-cube-infra/SSO)
 
 ---

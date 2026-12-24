@@ -2,6 +2,8 @@
 
 使用 `cube-server-pro`。仅维护独立站点时阅读 [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/blob/server-pro/Deploy.md)。先完成门户与 SSO 安装。此处使用单台 M 上的 Docker Compose，Overleaf 和 Git Bridge 各有独立镜像，不依赖 AI 或 Usage。
 
+构建环境需要代理时，分别检查 Docker 守护进程和运行构建命令的客户端。若 `docker pull` 正常但 BuildKit 获取匿名令牌超时，请核对实际执行 `docker build` 或 `docker compose build` 的终端是否配置了 `HTTPS_PROXY`。通过 SSH 构建时也要检查远端环境。
+
 ## 从当前分支构建
 
 两种构建方式任选其一，产出相同名称的本地镜像。首次部署 6.3.4 可选方式一。
@@ -167,6 +169,8 @@ kind,=r["clients"]
 assert r["site"]==d["client_id"] and re.fullmatch(kind+"[a-f0-9]{20}",r["site"])
 assert re.fullmatch("[a-z0-9.-]+",d["CUBE_INTERNAL_HOST"])
 r["port"]=int(os.environ["PORT"])
+assert re.fullmatch("[a-f0-9]{64}",d["binding_token"])
+(p/"binding").write_text(d["client_id"]+" "+d["binding_token"])
 for name,value in {"receiver.json":json.dumps(r),"oidc":d["client_secret"],"slo":r["clients"][kind],"site":r["site"],"host":d["CUBE_INTERNAL_HOST"]}.items():
     (p/name).write_text(value)
 PY
@@ -174,6 +178,17 @@ export SITE=$(cat "$APP/site") HOST=$(cat "$APP/host")
 bash edge/install-receiver "$APP/receiver.json" tls.crt tls.key
 systemctl is-active "cube-edge-$SITE"
 sed "s/9444/$PORT/g" edge/module.nginx >"/etc/nginx/$APP-module.inc"
+cat >>"/etc/nginx/$APP-module.inc" <<NGINX
+location = /internal/cube-bindings {
+    allow $M; deny all;
+    client_max_body_size 64k;
+    proxy_pass http://127.0.0.1:19445;
+    proxy_set_header Authorization \$http_authorization;
+    proxy_cache off;
+    access_log off;
+}
+NGINX
+docker build -t cube-bindings:local edge/binding-site
 ```
 
 为新站点生成 `variables.env`，如需调整先编辑此文件再启动。已有站点须保留原有邀请令牌和会话密钥。`CUBE_TLS_SPKI_SHA256` 可留空，HTTPS 证书仍需有效。OIDC 回调以门户导出的 `redirect_uri` 为准。
@@ -266,6 +281,13 @@ cd /root/lab/ov
 printf 'ID=%s\nM=%s\nCOMPOSE_PROJECT_NAME=ov\n' "$ID" "$M" >.env
 cat >compose.yaml <<'YAML'
 services:
+  bindings:
+    image: cube-bindings:local
+    restart: unless-stopped
+    ports: ["127.0.0.1:19445:8080"]
+    read_only: true
+    volumes:
+      - ./binding:/run/binding:ro
   mongo:
     image: mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
     command:
@@ -345,3 +367,10 @@ docker compose ps
 上段从 `subnet=$(...)` 开始的命令把本实例容器网段加入管理 IP 虚拟主机，并装载状态接口。其他部署方式需要替换实际网络名。多实例使用不同的状态服务 HTTPS 地址、令牌和独立的 Nginx 虚拟主机，不要把第二份同路径的状态规则加进同一个 server。异机时将状态接口放在 Overleaf 所在主机的内网 HTTPS 虚拟主机，调整 `CUBE_STATUS_URL` 和证书，接收端回调仍指向管理机。
 
 门户中启用应用并授权。访问 `/oidc/login`，核对跳转到项目页，创建项目并保存，生成 Git Token。使用 `git ls-remote https://git@站点域名/git/项目ID HEAD`，按提示输入令牌。检查撤权、退出、管理员来源与独立账号。遇到 502 先看 `docker compose logs --tail=100 sharelatex git-bridge`，核对 Git Bridge 路径、MongoDB 主节点和证书。升级前备份 Mongo、data、gitdata、variables.env 及原镜像；用 `docker compose stop` 停站，保留卷。沙箱编译另见 [TeX Live](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full/blob/main/Deploy.md)。
+
+
+## 存量身份关联
+
+使用同版 Portal 的 `edge/binding-site`，在业务站点构建一个独立关联服务。只将本站 `binding` 挂入容器，权限 0600。每个站点分配不同回环端口，并同时调整 Compose 与内网 nginx。异机时 `allow` 填写管理端实际源地址。外网虚拟主机不得包含 `-module.inc`。在应用就绪后启用，门户先核对接收端与关联端的实例和凭据。升级时重新导出接入配置，先备份数据再重建容器。使用默认 oidc 提供方、同一网络内的 mongo 和 redis 以及支持事务的 Mongo 副本集。使用 Toolkit 时也须将关联服务接到对应实例网络。
+
+使用隔离账号验证关联、冻结和恢复。核对原数据仍在、旧密码和旧令牌失效。收到超时提示时先查门户审计。若恢复密码回包丢失，按独立账号重置流程重新设置，审计不会保存明文。
