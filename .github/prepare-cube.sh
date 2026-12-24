@@ -4,11 +4,8 @@ work=$(mktemp -d)
 tree=$PWD
 corepack enable
 corepack install --global yarn@4.18.0
-case $(uname -m) in
-  x86_64) export JAVA_HOME="$JAVA_HOME_21_X64" ;;
-  aarch64) export JAVA_HOME="$JAVA_HOME_21_ARM64" ;;
-esac
-export PATH="$JAVA_HOME/bin:$PATH"
+if ! command -v mvn >/dev/null; then sudo apt-get update; sudo apt-get install -y maven; fi
+java -version
 export CYPRESS_INSTALL_BINARY=0 NODE_OPTIONS=--max-old-space-size=4850 YARN_ENABLE_IMMUTABLE_INSTALLS=false
 test "$(node -p 'process.versions.node.split(".")[0]')" = 24
 test "$(yarn --version)" = 4.18.0

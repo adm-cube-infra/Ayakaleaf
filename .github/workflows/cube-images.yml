@@ -40,6 +40,10 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Prepare web assets and bridge
         run: bash .github/prepare-cube.sh
       - name: Build and smoke test
