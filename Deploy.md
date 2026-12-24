@@ -1,5 +1,35 @@
 # Ayakaleaf 接入 Cube ID
 
+## 使用 GHCR 预构建镜像
+
+Linux AMD64 和 ARM64 共用一个索引。Docker 在拉取时自动选择本机架构。发布版本为 `v0.1.0-rc.1`，对应 [源码提交](https://github.com/adm-cube-infra/Ayakaleaf/commit/b0708148d63954e6e8154717479521862a03fe09)。
+
+跳过两种源码构建方法。保留应用接入、MongoDB、Redis 和 bindings 的配置。在生成的 compose.yaml 中替换 sharelatex 和 git-bridge 的 image 为下表对应的完整摘要引用。必须同时切换两者。本次未构建 TeX Live。
+
+| Compose 服务 | 固定镜像 |
+|---|---|
+| sharelatex | `ghcr.io/adm-cube-infra/cube-ayakaleaf@sha256:cfd13b9c9699bc4761f96c7ce2f5621578828c018bb63fd6b5cf6a4f98b343e4` |
+| git-bridge | `ghcr.io/adm-cube-infra/cube-git-bridge@sha256:98af4ef314018ce3355773d615c6fadce9ea8b9aad3373e6a339c786568bf19c` |
+
+在目标 Docker 主机执行。
+
+```sh
+set -eu
+unset DOCKER_DEFAULT_PLATFORM
+image=ghcr.io/adm-cube-infra/cube-ayakaleaf@sha256:cfd13b9c9699bc4761f96c7ce2f5621578828c018bb63fd6b5cf6a4f98b343e4
+docker pull "$image"
+test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = b0708148d63954e6e8154717479521862a03fe09
+image=ghcr.io/adm-cube-infra/cube-git-bridge@sha256:98af4ef314018ce3355773d615c6fadce9ea8b9aad3373e6a339c786568bf19c
+docker pull "$image"
+test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = b0708148d63954e6e8154717479521862a03fe09
+```
+
+已有站点先备份数据库、数据目录和 Compose 文件，保留旧镜像。检查数据库兼容后再切换，失败时恢复旧 image 引用并用 --no-build --pull never 重建对应服务。参考部署可以使用[切换与回滚工具](https://github.com/adm-cube-infra/Docs/blob/main/deployment/ghcr.md)。
+
+发布者在 [Cube images](https://github.com/adm-cube-infra/Ayakaleaf/actions/workflows/cube-images.yml) 中手动选择 `cube-server-pro`，填写新的版本号。构建成功后从发布摘要取得索引和提交号，验证匿名拉取，再更新本文和 Docs 的 images.lock。普通推送不触发构建。
+
 使用 `cube-server-pro`。仅维护独立站点时阅读 [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/blob/server-pro/Deploy.md)。先完成门户与 SSO 安装。以下支持管理机 M 同机部署或独立 Web 主机 W 部署。选择 W 时，将构建命令中的 M_SSH 指向 W，按 W 的 Docker 架构选择平台。Overleaf 和 Git Bridge 各有独立镜像，不依赖 AI 或 Usage。
 
 构建环境需要代理时，分别检查 Docker 守护进程和运行构建命令的客户端。若 `docker pull` 正常但 BuildKit 获取匿名令牌超时，请核对实际执行 `docker build` 或 `docker compose build` 的终端是否配置了 `HTTPS_PROXY`。通过 SSH 构建时也要检查远端环境。
