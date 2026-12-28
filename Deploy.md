@@ -1,10 +1,8 @@
 # Ayakaleaf 接入 Cube ID
 
-本页用于手动部署。使用统一工具时，请按[Cube Toolkit 指南](https://github.com/adm-cube-infra/Toolkit/blob/main/docs/overleaf.md)操作。
-
 ## 使用 GHCR 预构建镜像
 
-Linux AMD64 和 ARM64 共用一个索引。Docker 在拉取时自动选择本机架构。Toolkit RC8 的[镜像锁](https://github.com/adm-cube-infra/Toolkit/blob/v0.1.0-rc.8/images.lock)选用 `v0.1.0-rc.6`，对应 [源码提交](https://github.com/adm-cube-infra/Ayakaleaf/commit/d7eee8e820789c2080b4126161763b5ce0d682ad)。
+Linux AMD64 和 ARM64 共用一个索引。Docker 在拉取时自动选择本机架构。本文使用镜像版本 `v0.1.0-rc.6`，对应 [源码提交](https://github.com/adm-cube-infra/Ayakaleaf/commit/d7eee8e820789c2080b4126161763b5ce0d682ad)。
 
 跳过两种源码构建方法。保留应用接入、MongoDB、Redis 和 bindings 的配置。在生成的 compose.yaml 中替换 sharelatex 和 git-bridge 的 image 为下表对应的完整摘要引用。必须同时切换两者。本次未构建 TeX Live。
 
@@ -146,7 +144,7 @@ echo "构建提交 $revision，临时目录 $work 和 M 上的 $remote"
 
 ### 方式二，完整构建基础环境与服务
 
-在干净的 AMD64 或 ARM64 构建机上使用 Docker Buildx、Git、jq 和 Bash。跨架构构建需要能执行目标架构指令的构建器或模拟器。在运行 Toolkit 的主机上使用默认 docker 驱动的构建器，确保下一步能读取本地基础镜像。工作目录应为新克隆，下面的翻译准备步骤会修改构建副本。版本号与 Toolkit 的 `config/version` 保持一致。使用本地镜像，不需要运行 GitHub Actions 或推送镜像。
+在干净的 AMD64 或 ARM64 构建机上使用 Docker Buildx、Git、jq 和 Bash。跨架构构建需要能执行目标架构指令的构建器或模拟器。在运行应用的主机上使用默认 docker 驱动的构建器，确保下一步能读取本地基础镜像。工作目录应为新克隆，下面的翻译准备步骤会修改构建副本。直接使用 Compose 时，按下文指定镜像标签。若选择 Ayakaleaf-toolkit，版本号与该工具的 `config/version` 保持一致。使用本地镜像，不需要运行 GitHub Actions 或推送镜像。
 
 ```bash
 set -euo pipefail
@@ -348,7 +346,7 @@ chmod 600 /etc/nginx/ov-status.inc
 
 ## 启动 MongoDB、Redis、Web 和 Git Bridge
 
-使用下列 Compose 或 [Toolkit](https://github.com/adm-cube-infra/Ayakaleaf-toolkit/blob/master/Deploy.md) 二选一。参考配置使用前者。先限制站点到可信管理员来源，配置完首位管理员再放开。MongoDB 8 要求宿主机支持相应 CPU 指令集。
+使用下列 Compose 或 [Ayakaleaf-toolkit](https://github.com/adm-cube-infra/Ayakaleaf-toolkit/blob/master/Deploy.md) 二选一。参考配置使用前者。先限制站点到可信管理员来源，配置完首位管理员再放开。MongoDB 8 要求宿主机支持相应 CPU 指令集。
 
 ```bash
 cd /root/lab/ov
@@ -521,7 +519,7 @@ docker compose up -d --force-recreate --no-deps --pull never bindings
 
 ## 存量身份关联
 
-使用同版 Portal 的 `edge/binding-site`，在业务站点构建一个独立关联服务。将本站 `binding`、`instance_uuid`、`instance_key` 按上文只读挂入容器，文件权限 0600。每个站点分配不同回环端口，并同时调整 Compose 与内网 nginx。异机时 `allow` 填写管理端实际源地址。外网虚拟主机不得包含 `-module.inc`。在应用就绪后启用，门户先核对接收端与关联端的实例和凭据。升级时重新导出接入配置，先备份数据再重建容器。使用默认 oidc 提供方、同一网络内的 mongo 和 redis 以及支持事务的 Mongo 副本集。使用 Toolkit 时也须将关联服务接到对应实例网络。
+使用同版 Portal 的 `edge/binding-site`，在业务站点构建一个独立关联服务。将本站 `binding`、`instance_uuid`、`instance_key` 按上文只读挂入容器，文件权限 0600。每个站点分配不同回环端口，并同时调整 Compose 与内网 nginx。异机时 `allow` 填写管理端实际源地址。外网虚拟主机不得包含 `-module.inc`。在应用就绪后启用，门户先核对接收端与关联端的实例和凭据。升级时重新导出接入配置，先备份数据再重建容器。使用默认 oidc 提供方、同一网络内的 mongo 和 redis 以及支持事务的 Mongo 副本集。将关联服务接到对应实例网络。
 
 使用隔离账号验证关联、冻结和恢复。核对原数据仍在、旧密码和旧令牌失效。收到超时提示时先查门户审计。若恢复密码回包丢失，按独立账号重置流程重新设置，审计不会保存明文。
 
