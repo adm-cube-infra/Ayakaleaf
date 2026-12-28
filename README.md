@@ -1,5 +1,7 @@
 # Ayakaleaf · Cube 版本
 
+门户接入请使用[Cube Toolkit 业务机指南](https://github.com/adm-cube-infra/Toolkit/blob/main/Web.md)。外层工具会安装锁定的 Ayakaleaf-toolkit，站点配置位于 `data/ayakaleaf-toolkit/config/`。单独维护的站点参阅[独立部署说明](https://github.com/adm-cube-infra/Ayakaleaf-toolkit/blob/master/Deploy.md)。
+
 [GHCR 预构建镜像](Deploy.md#使用-ghcr-预构建镜像) 支持 Linux AMD64 和 ARM64，保留源码构建流程。
 
 Cube 接入支持按实例轮换凭据。使用固定的业务域名，轮换不改变实例 ID。支持 Linux AMD64 和 ARM64，构建时可以指定目标平台。详见[部署和维护指南](Deploy.md)。
@@ -8,8 +10,8 @@ Cube 在 Ayakaleaf Pro 上增加了 BibTeX 可视化编辑器，按界面语言�
 
 | 使用场景 | 选择分支 | 账号管理 |
 | --- | --- | --- |
-| 独立部署或维护现有站点 | [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/server-pro)（默认） | 使用站点原有登录与账号管理方式 |
-| 接入 Cube ID 的站点 | [cube-server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/cube-server-pro) | 支持内外网 OIDC 登录、管理员身份同步、浏览器单点退出和 Git 访问控制 |
+| 独立部署或维护现有站点 | [server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/server-pro) | 使用站点原有登录与账号管理方式 |
+| 接入 Cube ID 的站点 | [cube-server-pro](https://github.com/adm-cube-infra/Ayakaleaf/tree/cube-server-pro)（默认） | 支持内外网 OIDC 登录、管理员身份同步、浏览器单点退出和 Git 访问控制 |
 
 在集成分支启用 `CUBE_ENABLED=true` 时，需配置 `CUBE_STATUS_URL`、`CUBE_TOKEN`、`CUBE_INSTANCE_UUID` 和独立的 `CUBE_INSTANCE_KEY`。存量站点先阅读[旧库升级说明](Deploy.md#实例归属与旧版升级)。已有独立账号由 IAM 超级管理员在 [Cube Portal](https://github.com/adm-cube-infra/Portal) 中关联，同邮箱不会自动合并。维护时先将通用更新合入 `server-pro`，再同步到 `cube-server-pro`。
 
