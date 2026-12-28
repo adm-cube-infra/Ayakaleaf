@@ -1,0 +1,14 @@
+extends ../layout/layout-no-js
+
+block vars
+	- metadata = {title: translate('cube_email_conflict_title')}
+
+block content
+	main#main-content.content.content-alt.full-height
+		.container.full-height
+			.error-container.full-height
+				.error-details
+					h1.error-status= translate('cube_email_conflict_title')
+					p.error-description= translate('cube_email_conflict_message')
+					p.error-actions
+						a.btn.btn-primary(href='/login')= translate('back_to_log_in')

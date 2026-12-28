@@ -67,6 +67,13 @@ const OIDCAuthenticationController = {
             return next(err)
           }
         } else {
+          if (enabled && info?.cubeEmailConflict === true) {
+            res.set('Cache-Control', 'no-store')
+            res.set('Referrer-Policy', 'no-referrer')
+            return res.status(409).render('user/cube-email-conflict', {
+              title: 'cube_email_conflict_title',
+            })
+          }
           if (info.redir != null) {
             await endSession(req)
             return res.redirect(info.redir)
@@ -124,6 +131,7 @@ const OIDCAuthenticationController = {
       user = await OIDCAuthenticationManager.promises.findOrCreateUser(profile, auditLog)
     } catch (error) {
       if (error instanceof Errors.EmailExistsError) {
+        if (enabled) return { user: false, info: { cubeEmailConflict: true } }
         return { user: false, info: emailOnAnotherAccountInfo(req) }
       }
       if (error instanceof Errors.UnconfirmedEmailError) {

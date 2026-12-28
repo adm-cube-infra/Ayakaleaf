@@ -61,7 +61,7 @@ const OIDCAuthenticationManager = {
     } catch {
       user = await User.findOne({ email }).exec()
       // Only IAM can link an existing account in Cube mode, even with verified email.
-      if (user && cubeEnabled) return null
+      if (user && cubeEnabled) throw new Errors.EmailExistsError()
       // Other OIDC providers must vouch for the exact email before linking.
       if (user && !emailVerifiedByIdP(profile)) {
         throw new Errors.UnconfirmedEmailError()

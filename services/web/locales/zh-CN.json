@@ -571,6 +571,8 @@
   "email_address_is_invalid": "电子邮箱地址无效",
   "email_already_registered": "此邮箱已被注册",
   "email_already_registered_secondary": "此电子邮件已注册为辅助电子邮件",
+  "cube_email_conflict_title": "此邮箱已注册",
+  "cube_email_conflict_message": "此邮箱已用于现有的 Overleaf 账号。请联系 IAM 超级管理员核对身份，并将该账号关联到你的 Cube ID。",
   "email_already_registered_sso": "此电子邮件已注册。请以另一种方式登录您的帐户，并通过您的帐户设置将您的帐户链接到新的提供商。",
   "email_does_not_belong_to_university": "我们认为此域名与您的大学并无关联，请与我们联系添加从属关系。",
   "email_limit_reached": "此帐户上最多可以有<0>__emailAddressLimit__个电子邮件地址</0>。若要添加其他电子邮件地址，请删除现有的电子邮件地址。",
