@@ -1,4 +1,6 @@
 {
+  "cube_email_conflict_title": "此邮箱已注册",
+  "cube_email_conflict_message": "此邮箱已用于现有的 Overleaf 账号。请联系 IAM 超级管理员核对身份，并将该账号关联到你的 Cube ID。",
   "about_to_permanently_delete_accounts": "您将永久删除下面的账户：",
   "about_to_restore_accounts": "您将恢复下面的用户账户：",
   "about_to_restore_projects": "您将恢复下面的项目：",
