@@ -1,6 +1,6 @@
 # Ayakaleaf · Cube 版本
 
-门户接入请使用[Cube Toolkit 业务机指南](https://github.com/adm-cube-infra/Toolkit/blob/main/Web.md)。外层工具会安装锁定的 Ayakaleaf-toolkit，站点配置位于 `data/ayakaleaf-toolkit/config/`。单独维护的站点参阅[独立部署说明](https://github.com/adm-cube-infra/Ayakaleaf-toolkit/blob/master/Deploy.md)。
+[推荐部署 · Cube Toolkit](https://github.com/adm-cube-infra/Toolkit/blob/main/docs/overleaf.md) · [手动部署](Deploy.md) · [平台文档](https://github.com/adm-cube-infra/Docs) · [独立站点工具](https://github.com/adm-cube-infra/Ayakaleaf-toolkit)
 
 [GHCR 预构建镜像](Deploy.md#使用-ghcr-预构建镜像) 支持 Linux AMD64 和 ARM64，保留源码构建流程。
 

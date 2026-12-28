@@ -1,6 +1,6 @@
 # Ayakaleaf 接入 Cube ID
 
-如果已从门户下载 `config.yaml`，按[Cube Toolkit 业务机指南](https://github.com/adm-cube-infra/Toolkit/blob/main/Web.md)部署。以下步骤供手工维护 Compose 的站点使用。
+本页用于手动部署。使用统一工具时，请按[Cube Toolkit 指南](https://github.com/adm-cube-infra/Toolkit/blob/main/docs/overleaf.md)操作。
 
 ## 使用 GHCR 预构建镜像
 
@@ -476,7 +476,6 @@ docker compose ps
 异机部署时，先在 W 本机运行 `curl -sS --resolve "$HOST:9449:$OV_WEB_IP" -o /dev/null -w '%{http_code}\n' "https://$HOST:9449/"`。来源不属于应用网段，应返回 403。确认 `docker compose exec -T sharelatex getent hosts "$HOST"` 解析到 W。删除、重建 Docker 网桥后先核对 ov_default 的新子网，重新生成状态入口的来源规则，再复验。只更换证书时也要用新证书重新执行 install-receiver，接收端保存独立副本。
 
 门户中启用应用并授权。访问 `/oidc/login`，核对跳转到项目页，创建项目并保存，生成 Git Token。使用 `git ls-remote https://git@站点域名/git/项目ID HEAD`，按提示输入令牌。检查撤权、退出、管理员来源与独立账号。遇到 502 先看 `docker compose logs --tail=100 sharelatex git-bridge`，核对 Git Bridge 路径、MongoDB 主节点和证书。升级前备份 Mongo、data、gitdata、variables.env 及原镜像；用 `docker compose stop` 停站，保留卷。沙箱编译另见 [TeX Live](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full/blob/main/Deploy.md)。
-
 
 ## 实例归属与旧版升级
 
