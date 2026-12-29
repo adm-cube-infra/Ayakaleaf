@@ -2,28 +2,28 @@
 
 ## 使用 GHCR 预构建镜像
 
-Linux AMD64 和 ARM64 共用一个索引。Docker 在拉取时自动选择本机架构。本文使用镜像版本 `v0.1.0-rc.6`，对应 [源码提交](https://github.com/adm-cube-infra/Ayakaleaf/commit/d7eee8e820789c2080b4126161763b5ce0d682ad)。
+Linux AMD64 和 ARM64 共用一个索引。Docker 在拉取时自动选择本机架构。本文使用镜像版本 `v0.1.0-rc.9`，对应 [源码提交](https://github.com/adm-cube-infra/Ayakaleaf/commit/f9f7bd22e6c35791591e366ee568beeb363984dc)。
 
 跳过两种源码构建方法。保留应用接入、MongoDB、Redis 和 bindings 的配置。在生成的 compose.yaml 中替换 sharelatex 和 git-bridge 的 image 为下表对应的完整摘要引用。必须同时切换两者。本次未构建 TeX Live。
 
 | Compose 服务 | 固定镜像 |
 |---|---|
-| sharelatex | `ghcr.io/adm-cube-infra/cube-ayakaleaf@sha256:0c0bda654271f6197443bf2de60aff5404af94b64cc832f634dc6a89a2f35348` |
-| git-bridge | `ghcr.io/adm-cube-infra/cube-git-bridge@sha256:b21dd60611b3aa880cf6200129b39096f77d65cb5c7f1fc4a7e8631b25aade93` |
+| sharelatex | `ghcr.io/adm-cube-infra/cube-ayakaleaf@sha256:34db74c5a5020ddd1d2928b84f5ee5772663a74ef0bf315de07a0626d626047c` |
+| git-bridge | `ghcr.io/adm-cube-infra/cube-git-bridge@sha256:a35803a43817087b9360252bd2a61f04029f0d30d0ac92d136986076520d7f17` |
 
 在目标 Docker 主机执行。
 
 ```sh
 set -eu
 unset DOCKER_DEFAULT_PLATFORM
-image=ghcr.io/adm-cube-infra/cube-ayakaleaf@sha256:0c0bda654271f6197443bf2de60aff5404af94b64cc832f634dc6a89a2f35348
+image=ghcr.io/adm-cube-infra/cube-ayakaleaf@sha256:34db74c5a5020ddd1d2928b84f5ee5772663a74ef0bf315de07a0626d626047c
 docker pull "$image"
 test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
-test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = d7eee8e820789c2080b4126161763b5ce0d682ad
-image=ghcr.io/adm-cube-infra/cube-git-bridge@sha256:b21dd60611b3aa880cf6200129b39096f77d65cb5c7f1fc4a7e8631b25aade93
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = f9f7bd22e6c35791591e366ee568beeb363984dc
+image=ghcr.io/adm-cube-infra/cube-git-bridge@sha256:a35803a43817087b9360252bd2a61f04029f0d30d0ac92d136986076520d7f17
 docker pull "$image"
 test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
-test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = d7eee8e820789c2080b4126161763b5ce0d682ad
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = f9f7bd22e6c35791591e366ee568beeb363984dc
 ```
 
 已有站点先备份数据库、数据目录和 Compose 文件，保留旧镜像。检查数据库兼容后再切换，失败时恢复旧 image 引用并用 --no-build --pull never 重建对应服务。参考部署可以使用[切换与回滚工具](https://github.com/adm-cube-infra/Docs/blob/main/deployment/ghcr.md)。
