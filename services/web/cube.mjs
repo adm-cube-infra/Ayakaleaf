@@ -193,7 +193,13 @@ export function denyCube(req, res) {
   res.set('Cache-Control', 'no-store')
   if (expiredSessions.has(req.session) && req.method === 'GET' &&
       req.get('Sec-Fetch-Mode') === 'navigate' && req.accepts('html')) {
-    return req.session.destroy(() => res.redirect('/login'))
+    // A portal launch can carry an expired browser session from before SLO.
+    // Restart only a plain OIDC launch, never a callback or linking request.
+    const retry = req.path === '/oidc/login' && Object.keys(req.query).length === 0
+    return req.session.destroy(err => {
+      if (err) return res.sendStatus(503)
+      return res.redirect(retry ? '/oidc/login?retry=1' : '/login')
+    })
   }
   if (req.session && !maintenanceSessions.has(req.session)) req.session.destroy(() => {})
   return res.status(403).send('Cube ID access denied or temporarily unavailable')
