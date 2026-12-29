@@ -197,15 +197,15 @@ done
 - W 的状态服务只绑定业务内网地址的 TCP 9449，只允许该站点的 Docker IPv4 子网。防火墙也只放行对应网桥。每个其他实例需另选端口、项目名、接收端路径与配置文件，不能把状态入口加入外部代理。
 
 ```bash
-APP=ov PORT=9445
+APP=ov
 
 set -euo pipefail
 cd /root/lab
 source ./site
 umask 077
-# APP 为本次实例目录名，PORT 为本机接收端独占的回环端口
+# APP 为本次实例目录名，接收端自动创建实例专用的 Unix Socket
 mkdir -p "$APP"
-export APP PORT
+export APP
 python3 - <<'PY'
 from pathlib import Path
 import json,os,re,secrets,uuid
@@ -215,7 +215,6 @@ r=d["receiver"]
 kind,=r["clients"]
 assert r["site"]==d["client_id"] and re.fullmatch(kind+"[a-f0-9]{20}",r["site"])
 assert re.fullmatch("[a-z0-9.-]+",d["CUBE_INTERNAL_HOST"])
-r["port"]=int(os.environ["PORT"])
 assert re.fullmatch("[a-f0-9]{64}",d["binding_token"])
 uid=uuid.UUID(d["instance"])
 if uid.int in (0,2**128-1) or str(uid)!=d["instance"]:
@@ -237,18 +236,19 @@ PY
 export SITE=$(cat "$APP/site") HOST=$(cat "$APP/host")
 export OV_WEB_IP="${WEB_IP:-$M}" OV_CA=/etc/ssl/certs/ca-certificates.crt
 if [[ $OV_WEB_IP == "$M" ]]; then
-  bash edge/install-receiver "$APP/receiver.json" tls.crt tls.key
+  bash edge/install-receiver "$APP/receiver.json"
   export OV_STATUS_URL="https://$M"
 else
   python3 -c 'import os,ipaddress;ipaddress.IPv4Address(os.environ["OV_WEB_IP"])'
   getent ahostsv4 "$MGMT" | awk -v ip="$M" '$1==ip{ok=1}END{exit !ok}'
   openssl x509 -in web.crt -noout -checkhost "$HOST" | grep -F 'does match'
-  bash edge/install-receiver "$APP/receiver.json" web.crt web.key
+  bash edge/install-receiver "$APP/receiver.json"
   bash edge/install-web-trust "$SITE" ov-sharelatex-1 ca.crt web.pub "$ID"
   export OV_CA="/etc/cube-edge/$SITE/trust.pem" OV_STATUS_URL="https://$HOST:9449"
 fi
 systemctl is-active "cube-edge-$SITE"
-sed "s/9444/$PORT/g" edge/module.nginx >"/etc/nginx/$APP-module.inc"
+test -S "/run/cube-edge-$SITE/snapshot.sock"
+sed "s/@SITE@/$SITE/g;s/@MGMT@/$M/g" edge/module.nginx >"/etc/nginx/$APP-module.inc"
 cat >>"/etc/nginx/$APP-module.inc" <<NGINX
 location = /internal/cube-bindings {
     allow $M; deny all;
@@ -471,7 +471,7 @@ docker compose ps
 
 上段从 `subnet=$(...)` 开始的命令把本实例容器网段加入管理 IP 虚拟主机，并装载状态接口。其他部署方式需要替换实际网络名。多实例使用不同的状态服务 HTTPS 地址、令牌和独立的 Nginx 虚拟主机，不要把第二份同路径的状态规则加进同一个 server。异机时将状态接口放在 Overleaf 所在主机的内网 HTTPS 虚拟主机，调整 `CUBE_STATUS_URL` 和证书，接收端回调仍指向管理机。
 
-异机部署时，先在 W 本机运行 `curl -sS --resolve "$HOST:9449:$OV_WEB_IP" -o /dev/null -w '%{http_code}\n' "https://$HOST:9449/"`。来源不属于应用网段，应返回 403。确认 `docker compose exec -T sharelatex getent hosts "$HOST"` 解析到 W。删除、重建 Docker 网桥后先核对 ov_default 的新子网，重新生成状态入口的来源规则，再复验。只更换证书时也要用新证书重新执行 install-receiver，接收端保存独立副本。
+异机部署时，先在 W 本机运行 `curl -sS --resolve "$HOST:9449:$OV_WEB_IP" -o /dev/null -w '%{http_code}\n' "https://$HOST:9449/"`。来源不属于应用网段，应返回 403。确认 `docker compose exec -T sharelatex getent hosts "$HOST"` 解析到 W。删除、重建 Docker 网桥后先核对 ov_default 的新子网，重新生成状态入口的来源规则，再复验。只更新原路径的站点证书时，检查并重载 Nginx 即可。
 
 门户中启用应用并授权。访问 `/oidc/login`，核对跳转到项目页，创建项目并保存，生成 Git Token。使用 `git ls-remote https://git@站点域名/git/项目ID HEAD`，按提示输入令牌。检查撤权、退出、管理员来源与独立账号。遇到 502 先看 `docker compose logs --tail=100 sharelatex git-bridge`，核对 Git Bridge 路径、MongoDB 主节点和证书。升级前备份 Mongo、data、gitdata、variables.env 及原镜像；用 `docker compose stop` 停站，保留卷。沙箱编译另见 [TeX Live](https://github.com/adm-cube-infra/Ayakaleaf-texlive-full/blob/main/Deploy.md)。
 
@@ -525,7 +525,7 @@ docker compose up -d --force-recreate --no-deps --pull never bindings
 
 ## 上线后的地址与密钥变更
 
-接收端使用与 Portal 同版的完整 `edge/` 目录。安装器会在 `/etc/cube-edge/<实例 ID>/app-path` 保存接入目录的绝对路径，并安装 `site_keys.py`。保留接入目录的 `access.json`、`site`、`receiver.json` 和凭据文件，目录仅限 root 写入。每个实例单独建目录和 Compose 项目。已有实例升级时，用原监听端口执行本文的 install-receiver 步骤，异机还需重新安装 [Portal 的受限 SSH 接收程序](https://github.com/adm-cube-infra/Portal/blob/main/Deploy.md)。
+接收端使用与 Portal 同版的完整 `edge/` 目录。安装器会在 `/etc/cube-edge/<实例 ID>/app-path` 保存接入目录的绝对路径，并安装 `site_keys.py`。保留接入目录的 `access.json`、`site`、`receiver.json` 和凭据文件，目录仅限 root 写入。每个实例单独建目录和 Compose 项目。已有实例升级时，重新执行本文的 install-receiver 步骤并更新 Nginx 的 module 配置后重载，异机还需重新安装 [Portal 的受限 SSH 接收程序](https://github.com/adm-cube-infra/Portal/blob/main/Deploy.md)。
 
 1. 先让应用进入维护并等待策略生效。轮换会重建业务 Web 容器，提前通知使用者。
 2. 在应用管理中点击“轮换接入密钥”。管理端根据实例 ID 分发 OIDC、推送、统一退出和身份关联密钥，台账另有摘要密钥。若显示同步中，检查 `cube-policy`、`cube-cert@*` 和接收端日志。请勿用旧接入配置覆盖更新后的文件。
