@@ -250,6 +250,13 @@ systemctl is-active "cube-edge-$SITE"
 test -S "/run/cube-edge-$SITE/snapshot.sock"
 sed "s/@SITE@/$SITE/g;s/@MGMT@/$M/g" edge/module.nginx >"/etc/nginx/$APP-module.inc"
 cat >>"/etc/nginx/$APP-module.inc" <<NGINX
+location ~* ^/cube/refresh(?:/|$) {
+        allow $M;
+        deny all;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://127.0.0.1:8081;
+    }
 location = /internal/cube-bindings {
     allow $M; deny all;
     client_max_body_size 64k;
