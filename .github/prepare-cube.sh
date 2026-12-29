@@ -27,6 +27,28 @@ PYCRC
 yarn install --mode=update-lockfile
 cp .yarn/cache/fast-crc32c-https-*.zip "$tree/.yarn/cache/"
 )
+# Yarn Classic packs these Git dependencies in parallel against one v6 cache.
+# Prime Yarn 4's project cache one at a time, preserving the pinned Git refs.
+(
+cd "$work"
+for editor in emacs indentation-markers vim; do
+  (
+    mkdir "cm-$editor"
+    cd "cm-$editor"
+    printf 'approvedGitRepositories:\n  - "https://github.com/overleaf/codemirror-%s.git"\nenableGlobalCache: false\n' "$editor" >.yarnrc.yml
+    python3 - "$tree/yarn.lock" "$editor" <<'PYCM'
+import json, re, sys
+from pathlib import Path
+name = "codemirror-" + sys.argv[2]
+ref, = re.findall(r'^"@replit/' + name + r'@(overleaf/' + name + r'#[0-9a-f]{40})":',
+                  Path(sys.argv[1]).read_text(), re.M)
+Path("package.json").write_text(json.dumps({"private": True, "dependencies": {"@replit/" + name: ref}}))
+PYCM
+    yarn install --mode=update-lockfile
+    cp .yarn/cache/*codemirror-"$editor"-https-*.zip "$tree/.yarn/cache/"
+  )
+done
+)
 yarn install --mode=update-lockfile
 patch_dir=$(printf '%s\n' services/web/locales/locales_patches/v*/ | sort -V | tail -n1)
 cp "$patch_dir"*.json services/web/locales/
