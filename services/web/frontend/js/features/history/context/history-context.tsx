@@ -17,7 +17,7 @@ import { isFileRenamed } from '../utils/file-diff'
 import { loadLabels } from '../utils/label'
 import { autoSelectFile } from '../utils/auto-select-file'
 import usePersistedState from '../../../shared/hooks/use-persisted-state'
-import moment from 'moment'
+import { dateInDisplayLocale } from '@/utils/dates'
 import { cloneDeep } from 'lodash'
 import {
   FetchUpdatesResponse,
@@ -122,7 +122,7 @@ function useHistory() {
         }
         if (
           !previousUpdate ||
-          !moment(previousUpdate.meta.end_ts).isSame(update.meta.end_ts, 'day')
+          !dateInDisplayLocale(previousUpdate.meta.end_ts).isSame(update.meta.end_ts, 'day')
         ) {
           update.meta.first_in_day = true
         }

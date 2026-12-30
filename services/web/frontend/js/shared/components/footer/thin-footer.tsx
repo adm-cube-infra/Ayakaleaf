@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type {
   FooterItem,
   FooterMetadata,
@@ -15,7 +16,20 @@ function FooterItemLi({
   class: className,
   label,
 }: FooterItem) {
+  const { t } = useTranslation()
   const textToDisplay = translatedText || text
+  if (
+    !href &&
+    textToDisplay === '<a href="https://github.com/ayaka-notes/ayakaleaf-pro">Fork on GitHub!</a>'
+  ) {
+    return (
+      <li>
+        <a href="https://github.com/ayaka-notes/ayakaleaf-pro">
+          {t('fork_on_github', 'Fork on GitHub!')}
+        </a>
+      </li>
+    )
+  }
 
   if (!href) {
     return <li dangerouslySetInnerHTML={{ __html: textToDisplay }} />
@@ -48,6 +62,7 @@ function ThinFooter({
   leftItems,
   rightItems,
 }: FooterMetadata) {
+  const { t } = useTranslation()
   const { env } = getMeta('ol-ExposedSettings')
   const showLanguagePicker = Boolean(
     subdomainLang && Object.keys(subdomainLang).length > 1
@@ -65,7 +80,7 @@ function ThinFooter({
                 <li>
                   {/* year of Server Pro release, static */}© 2026{' '}
                   <a href="https://www.overleaf.com/for/enterprises">
-                    Powered by Overleaf
+                    {t('powered_by_overleaf', 'Powered by Overleaf')}
                   </a>
                 </li>
                 {showLanguagePicker || hasCustomLeftNav ? <Separator /> : null}

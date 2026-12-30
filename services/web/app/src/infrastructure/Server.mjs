@@ -1,5 +1,5 @@
 import { handleCallback } from '../../../cube-sync.mjs'
-import {enabled, cubeAllowed, denyCube, cubeEntry} from '../../../cube.mjs'
+import {cubeSession, cubeExpired, enabled, cubeAllowed, denyCube, cubeEntry} from '../../../cube.mjs'
 import express from 'express'
 import Settings from '@overleaf/settings'
 import logger from '@overleaf/logger'
@@ -231,6 +231,15 @@ if (Features.hasFeature('saas')) {
 webRouter.use(passport.initialize())
 webRouter.use(passport.session())
 if (enabled) {
+  // Probe only the browser session. A temporarily unavailable edge must not
+  // destroy an editor session or trigger a new OIDC flow.
+  webRouter.get('/cube/session', async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    const user = SessionManager.getSessionUser(req.session)
+    if (!user || req.session.externalAuth !== 'oidc') return res.sendStatus(401)
+    if (await cubeSession(req.session)) return res.json({ id: String(user._id) })
+    return res.sendStatus(cubeExpired(req.session) ? 401 : 503)
+  })
   const registration = process.env.OVERLEAF_ALLOW_PUBLIC_REGISTRATION
   if (registration !== 'true' && !registration?.startsWith('@')) {
     // Avoid saving a disabled registration URL as the OIDC return destination.
@@ -242,6 +251,7 @@ if (enabled) {
   webRouter.use(async (req, res, next) => {
     const user = SessionManager.getSessionUser(req.session)
     if (!user) return next()
+    if (req.session.externalAuth === 'oidc') res.locals.cubeBrowserUser = String(user._id)
     const binding = req.path.toLowerCase().replace(/\/+$/, '') === '/user/oauth-unlink' ||
        req.query.intent === 'link' || req.session.intent === 'link'
     if (!await cubeAllowed(user._id, user, false, binding, undefined, req.session)) return denyCube(req, res)

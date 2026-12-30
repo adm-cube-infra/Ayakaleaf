@@ -6,8 +6,8 @@ import {
 
 describe('payment-dates', function () {
   describe('formatPaymentDate', function () {
-    it('formats a date in UTC', function () {
-      expect(formatPaymentDate('2025-02-20T12:00:00.000Z')).to.equal(
+    it('formats a date in CST', function () {
+      expect(formatPaymentDate('2025-02-19T16:00:00.000Z')).to.equal(
         'February 20th, 2025'
       )
     })
@@ -18,9 +18,9 @@ describe('payment-dates', function () {
   })
 
   describe('formatPaymentDateTime', function () {
-    it('formats a date and time in UTC', function () {
+    it('formats a date and time in CST', function () {
       expect(formatPaymentDateTime('2025-02-20T12:00:00.000Z')).to.equal(
-        'February 20th, 2025 12:00 PM UTC'
+        'February 20th, 2025 8:00 PM CST'
       )
     })
     it('returns null for missing dates', function () {

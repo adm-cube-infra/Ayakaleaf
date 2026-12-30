@@ -9,7 +9,7 @@ footer.site-footer
 						//- year of Server Pro release, static
 						| © 2026
 						|
-						a(href='https://www.overleaf.com/for/enterprises') Powered by Overleaf
+						a(href='https://www.overleaf.com/for/enterprises')= currentLngCode === 'zh-CN' ? '由 Overleaf 提供支持' : 'Powered by Overleaf'
 
 					if showLanguagePicker || hasCustomLeftNav
 						li
@@ -34,6 +34,8 @@ footer.site-footer
 					li
 						if item.url
 							a(href=item.url class=item.class aria-label=item.label) !{item.text}
+						else if currentLngCode === 'zh-CN' && item.text === '<a href="https://github.com/ayaka-notes/ayakaleaf-pro">Fork on GitHub!</a>'
+							a(href='https://github.com/ayaka-notes/ayakaleaf-pro') 在 GitHub 上派生此项目
 						else
 							| !{item.text}
 		if false

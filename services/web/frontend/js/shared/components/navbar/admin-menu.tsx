@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { DefaultNavbarMetadata } from '@/shared/components/types/default-navbar-metadata'
 import NavDropdownMenu from '@/shared/components/navbar/nav-dropdown-menu'
 import NavDropdownLinkItem from '@/shared/components/navbar/nav-dropdown-link-item'
@@ -21,10 +22,11 @@ export default function AdminMenu({
   | 'canDisplayScriptLogMenu'
   | 'adminUrl'
 >) {
+  const { t } = useTranslation()
   const sendProjectListMB = useSendProjectListMB()
   return (
     <NavDropdownMenu
-      title="Admin"
+      title={t('admin_titlecase', 'Admin')}
       className="subdued"
       onToggle={nextShow => {
         if (nextShow) {
@@ -37,35 +39,35 @@ export default function AdminMenu({
     >
       {canDisplayAdminMenu ? (
         <>
-          <NavDropdownLinkItem href="/admin">Manage Site</NavDropdownLinkItem>
+          <NavDropdownLinkItem href="/admin">{t('admin_menu_manage_site', 'Manage Site')}</NavDropdownLinkItem>
           <NavDropdownLinkItem href="/admin/user">
-            Manage Users
+            {t('admin_menu_manage_users', 'Manage Users')}
           </NavDropdownLinkItem>
         </>
       ) : null}
       {canDisplayProjectUrlLookup ? (
         <NavDropdownLinkItem href="/admin/project">
-          Project/Object Lookup
+          {t('admin_menu_project_object_lookup', 'Project/Object Lookup')}
         </NavDropdownLinkItem>
       ) : null}
       {canDisplayAdminRedirect && adminUrl ? (
         <NavDropdownLinkItem href={adminUrl}>
-          Switch to Admin
+          {t('admin_menu_switch_to_admin', 'Switch to Admin')}
         </NavDropdownLinkItem>
       ) : null}
       {canDisplaySplitTestMenu ? (
         <NavDropdownLinkItem href="/admin/split-test">
-          Manage Feature Flags
+          {t('admin_menu_manage_feature_flags', 'Manage Feature Flags')}
         </NavDropdownLinkItem>
       ) : null}
       {canDisplaySurveyMenu ? (
         <NavDropdownLinkItem href="/admin/survey">
-          Manage Surveys
+          {t('admin_menu_manage_surveys', 'Manage Surveys')}
         </NavDropdownLinkItem>
       ) : null}
       {canDisplayScriptLogMenu ? (
         <NavDropdownLinkItem href="/admin/script-logs">
-          View Script Logs
+          {t('admin_menu_view_script_logs', 'View Script Logs')}
         </NavDropdownLinkItem>
       ) : null}
     </NavDropdownMenu>

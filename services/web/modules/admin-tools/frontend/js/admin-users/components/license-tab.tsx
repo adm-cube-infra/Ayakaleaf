@@ -1,9 +1,8 @@
-import { Trans, useTranslation } from 'react-i18next'
+import { Trans } from 'react-i18next'
 import { getOptions } from '../meta'
 
 // Upstream's three lines about the license
 function LicenseTab() {
-  const { t } = useTranslation()
   const { activeUsersCount } = getOptions()
 
   return (
@@ -11,7 +10,6 @@ function LicenseTab() {
       <p>
         <Trans
           i18nKey="server_pro_license_entitlement_line_1"
-          values={{ appName: t('app_name') }}
           components={[<strong />]} // eslint-disable-line react/jsx-key
         />
       </p>

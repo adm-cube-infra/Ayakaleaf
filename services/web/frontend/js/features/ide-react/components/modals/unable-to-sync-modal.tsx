@@ -1,3 +1,4 @@
+import { dateInDisplayLocale } from '@/utils/dates'
 import { Trans, useTranslation } from 'react-i18next'
 import { memo, useCallback, useEffect, useState } from 'react'
 import OLButton from '@/shared/components/ol/ol-button'
@@ -30,14 +31,7 @@ export type UnableToSyncModalProps = {
 // Generates the offline copy filename with a timestamp to avoid duplicates.
 // e.g. main.tex -> main(offline-2026-07-27-14-07).tex
 function buildOfflineFilename(docName: string | null): string {
-  const now = new Date()
-  const stamp = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-    String(now.getHours()).padStart(2, '0'),
-    String(now.getMinutes()).padStart(2, '0'),
-  ].join('-')
+  const stamp = dateInDisplayLocale(new Date()).format('YYYY-MM-DD-HH-mm')
   const suffix = `(offline-${stamp})`
   if (!docName) {
     return `main${suffix}.tex`

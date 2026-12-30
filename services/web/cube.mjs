@@ -122,6 +122,7 @@ export async function status(sub, external, revision) {
 
 const maintenanceSessions = new WeakSet()
 const expiredSessions = new WeakSet()
+export const cubeExpired = session => expiredSessions.has(session)
 
 // Only inspect the token saved server-side by passport after OIDC login.
 export async function cubeSession(session, action = 'check', expectedSub) {

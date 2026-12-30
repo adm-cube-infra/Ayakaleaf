@@ -15,7 +15,9 @@ export function usesChineseDates() {
 }
 
 export function dateInDisplayLocale(date: moment.MomentInput, utc = false) {
-  return (utc ? moment.utc(date) : moment(date)).locale(pageDateLocale())
+  // Parse timestamps as instants, then render and group by China Standard Time.
+  const value = utc || typeof date === 'string' ? moment.utc(date) : moment(date)
+  return value.utcOffset(480).locale(pageDateLocale())
 }
 
 export function formatDate(
@@ -25,7 +27,7 @@ export function formatDate(
 ) {
   if (date == null || date === '') return 'N/A'
   return dateInDisplayLocale(date, utc).format(
-    localizedDateFormat(format, pageDateLocale())
+    localizedDateFormat(format, pageDateLocale()).replace('[UTC]', '[CST]')
   )
 }
 

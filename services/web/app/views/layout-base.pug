@@ -22,6 +22,37 @@ html(
 
 	head
 		include ./_metadata.pug
+		if typeof cubeBrowserUser !== 'undefined'
+			script(nonce=scriptNonce data-user=cubeBrowserUser).
+				(() => {
+					const user = document.currentScript.dataset.user
+					// A tab may have missed single sign-out while hidden or in the back/forward cache.
+					function watchCubeSession(check) {
+					  let timer, generation = 0;
+					  function schedule(event) {
+					    if (event.type === "pageshow" && !event.persisted) return;
+					    clearTimeout(timer);
+					    const current = ++generation;
+					    if (document.hidden) return;
+					    timer = setTimeout(async () => {
+					      try {
+					        const expired = await check();
+					        if (expired && current === generation && !document.hidden) location.replace("/login");
+					      } catch {
+					        // A network failure is not proof of logout. Retry on the next activation.
+					      }
+					    }, 100);
+					  }
+					  window.addEventListener("focus", schedule);
+					  window.addEventListener("pageshow", schedule);
+					  document.addEventListener("visibilitychange", schedule);
+					}
+					watchCubeSession(async () => {
+					  const response = await fetch("/cube/session", {cache: "no-store", redirect: "manual"})
+					  if (response.status === 401) return true
+					  return response.ok && (await response.json()).id !== user
+					})
+				})()
 
 		//- Stylesheet
 		link(rel='stylesheet' href=buildCssPath() id='main-stylesheet')

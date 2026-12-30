@@ -123,12 +123,13 @@ export function AuthBadge({ method }: { method: AuthMethod }) {
 
 // CE has one permission role, the site admin; everyone else is a user
 export function RoleBadge({ user }: { user: AdminUser }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const separator = i18n.language === 'zh-CN' ? '·' : ' · '
   return user.isAdmin ? (
     <span className="admin-panel-badge admin-panel-badge-admin">
       {t('admin_titlecase')}
-      {user.adminSource === 'cube' && ' · Cube ID'}
-      {user.adminSource === 'local' && ` · ${t('local_admin_source')}`}
+      {user.adminSource === 'cube' && `${separator}Cube ID`}
+      {user.adminSource === 'local' && `${separator}${t('local_admin_source')}`}
     </span>
   ) : (
     <span className="admin-panel-badge">{t('user')}</span>

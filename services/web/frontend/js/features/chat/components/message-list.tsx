@@ -1,5 +1,5 @@
 import moment from 'moment'
-import { formatDate, usesChineseDates } from '@/utils/dates'
+import { dateInDisplayLocale, formatDate, usesChineseDates } from '@/utils/dates'
 import type { Message as MessageType } from '@/features/chat/context/chat-context'
 import { useUserContext } from '@/shared/context/user-context'
 import { User } from '../../../../../types/user'
@@ -15,7 +15,7 @@ function formatTimestamp(date: moment.MomentInput) {
   if (usesChineseDates()) {
     return formatDate(date)
   }
-  return `${moment(date).format('h:mm a')} ${moment(date).calendar()}`
+  return `${dateInDisplayLocale(date).format('h:mm a')} ${dateInDisplayLocale(date).calendar()}`
 }
 
 interface MessageListProps {
